@@ -1,0 +1,137 @@
+"""Conversational memory.
+
+Preferences the agent learns are stored as rows, not as chat history, so they
+survive across conversations and can be shown to the user. Extraction uses a
+JSON-schema structured output from the LLM.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..models import Preference, User
+from .llm import LLM
+
+PREFERENCE_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "preferences": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "kind": {
+                        "type": "string",
+                        "enum": ["role", "skill", "location", "salary", "constraint", "company"],
+                    },
+                    "key": {"type": "string"},
+                    "value": {"type": "object"},
+                    "confidence": {"type": "number"},
+                },
+                "required": ["kind", "key", "value", "confidence"],
+                "additionalProperties": False,
+            },
+        }
+    },
+    "required": ["preferences"],
+    "additionalProperties": False,
+}
+
+EXTRACTION_PROMPT = (
+    "Extract durable job-search preferences from the user's message. "
+    "Return only preferences the user actually stated or clearly implied. "
+    "Use kind=constraint for things to avoid (for example 'no on-site roles'). "
+    "If the message contains no durable preference, return an empty list."
+)
+
+
+@dataclass
+class LearnedPreference:
+    kind: str
+    key: str
+    value: dict[str, Any]
+    confidence: float
+
+
+class PreferenceStore:
+    def __init__(self, session: Session):
+        self.session = session
+
+    def upsert(self, user: User, preference: LearnedPreference) -> Preference:
+        row = self.session.scalar(
+            select(Preference).where(
+                Preference.user_id == user.id,
+                Preference.kind == preference.kind,
+                Preference.key == preference.key,
+            )
+        )
+        if row is None:
+            row = Preference(
+                user_id=user.id,
+                kind=preference.kind,
+                key=preference.key,
+                value=preference.value,
+                confidence=preference.confidence,
+                source="conversation",
+            )
+            self.session.add(row)
+        else:
+            row.value = preference.value
+            row.confidence = preference.confidence
+        self.session.flush()
+        return row
+
+    def list(self, user: User) -> list[Preference]:
+        return list(
+            self.session.scalars(
+                select(Preference).where(Preference.user_id == user.id).order_by(Preference.kind, Preference.key)
+            )
+        )
+
+    def as_dict(self, user: User) -> dict[str, dict[str, Any]]:
+        return {f"{row.kind}:{row.key}": row.value for row in self.list(user)}
+
+
+def extract_preferences(llm: LLM, message: str) -> list[LearnedPreference]:
+    response = llm.complete(
+        messages=[
+            {"role": "system", "content": EXTRACTION_PROMPT},
+            {"role": "user", "content": message},
+        ],
+        response_schema=PREFERENCE_SCHEMA,
+    )
+    if not response.content:
+        return []
+    try:
+        payload = json.loads(response.content)
+    except json.JSONDecodeError:
+        return []
+    learned: list[LearnedPreference] = []
+    for item in payload.get("preferences", []):
+        try:
+            learned.append(
+                LearnedPreference(
+                    kind=str(item["kind"]),
+                    key=str(item["key"]),
+                    value=dict(item.get("value") or {}),
+                    confidence=float(item.get("confidence", 0.5)),
+                )
+            )
+        except (KeyError, TypeError, ValueError):
+            continue
+    return learned
+
+
+def render_preferences(preferences: list[Preference]) -> str:
+    if not preferences:
+        return "No stored preferences yet."
+    lines = []
+    for row in preferences:
+        value = json.dumps(row.value, ensure_ascii=False)
+        lines.append(f"- {row.kind}/{row.key}: {value} (confidence {row.confidence:.2f})")
+    return "\n".join(lines)
