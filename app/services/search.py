@@ -64,6 +64,7 @@ def search_jobs(
     filters: SearchFilters | None = None,
     limit: int = 10,
     include_dismissed: bool = False,
+    order: str = "rrf",
 ) -> SearchOutcome:
     profile = get_or_create_profile(session, user)
     filters = filters or SearchFilters()
@@ -81,7 +82,12 @@ def search_jobs(
     retriever = HybridRetriever(session, embedder)
     retrieved = retriever.search(query, filters=filters, limit=max(limit * 3, limit))
     scored = [score_job(profile, item) for item in retrieved]
-    scored.sort(key=lambda item: item.score, reverse=True)
+    # Measured on 30 judged queries: the six-factor score orders worse than
+    # reciprocal rank fusion (NDCG@10 0.810 against 0.878). So the fused order
+    # is the default and the factors ride along as the explanation. `order`
+    # exists so the losing variant stays runnable and comparable.
+    if order == "score":
+        scored.sort(key=lambda item: item.score, reverse=True)
 
     return SearchOutcome(
         results=scored[:limit],

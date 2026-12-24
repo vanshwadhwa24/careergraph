@@ -56,7 +56,13 @@ def test_the_harness_runs_every_config_on_the_seeded_corpus(session, seeded_jobs
         )
     ]
     results = compare(session, embedder, judged, limit=10, user=user)
-    assert [result.config for result in results] == ["keyword", "vector", "hybrid_rrf", "hybrid_ranked"]
+    assert [result.config for result in results] == [
+        "keyword",
+        "vector",
+        "hybrid_rrf",
+        "hybrid_ranked",
+        "hybrid_explained",
+    ]
     for result in results:
         assert result.queries == 1
         assert 0.0 <= result.ndcg_at_10 <= 1.0
@@ -96,3 +102,25 @@ def test_judged_stats_reports_the_ceiling_precision_worked_against():
     assert stats["mean"] == 1.5
     assert stats["median"] == 1.5
     assert stats["max"] == 2
+
+
+def test_the_explained_config_keeps_rrf_order_and_attaches_the_reason(session, seeded_jobs, embedder):
+    """The factors explain the result; they do not move it."""
+    from app.eval.harness import ranked_ids
+    from app.services.ranking import score_job
+    from app.services.retrieval import HybridRetriever, SearchFilters
+
+    query = "python backend fastapi postgres"
+    rrf = ranked_ids(session, embedder, query, "hybrid_rrf", limit=10)
+    explained = ranked_ids(session, embedder, query, "hybrid_explained", limit=10)
+    assert explained == rrf
+
+    retriever = HybridRetriever(session, embedder)
+    retrieved = retriever.search(query, filters=SearchFilters(), limit=10)
+    from app.models import Profile
+
+    profile = Profile(skills=["python"], target_roles=["backend engineer"], locations=[], seniority="mid")
+    for item in retrieved:
+        scored = score_job(profile, item)
+        assert scored.factors, "every result carries its reasons"
+        assert scored.factors[0].detail

@@ -150,6 +150,7 @@ keyword             0.846      +0.000
 vector              0.675      -0.171   [-0.291, -0.036]
 hybrid_rrf          0.878      +0.032   [-0.018, +0.085]
 hybrid_ranked       0.810      -0.036   [-0.094, +0.008]
+hybrid_explained    0.878      +0.032   [-0.018, +0.085]
 
 keyword/vector top-20 overlap: 0.1467
 judged relevant postings per query: mean 2.27, median 2, max 5
@@ -159,7 +160,7 @@ What the numbers say, including the one that does not flatter the project:
 
 - Fusing earns its place. The two arms' top-20 lists overlap by 0.15, so the blueprint's test for RRF being decoration fails here, and the fused ranking is the best ordering at NDCG@10 0.878.
 - Vector search finds almost everything (Recall@50 0.993 against 0.672) and orders it worse (MRR 0.752 against 0.967). That is the case for fusing rather than picking an arm, in one line.
-- **The explainable scorer does not beat RRF on this data.** With a profile to score against it reaches NDCG@10 0.810 against 0.878 for plain RRF, and the paired interval against keyword is [-0.094, +0.008], which crosses zero. On 30 queries over 54 postings the honest statement is that the scorer's weights are unvalidated and currently cost ordering; it is not a win and the README does not claim one. What would change it: more postings per query so recency and salary features have something to separate, weights fitted on a fit split and reported on a holdout, and a corpus large enough that P@10 is not capped at two or three judged-relevant postings.
+- **The six factors were measured as a ranker and lost to reciprocal rank fusion**, NDCG@10 0.810 against 0.878, with a paired interval against keyword of [-0.094, +0.008] that crosses zero. They were kept for the explanation, because that is what they are good at: `hybrid_explained` orders exactly as RRF does and attaches the factor breakdown and the gaps to every result without moving it, and it scores 0.878 with the reasons intact. So the factors earn their place as an explanation and not as a ranking signal, and the losing ranker stays in the harness as `hybrid_ranked` with its number, rather than being tuned until it wins. What would change that verdict: more postings per query so recency and salary can separate anything, weights fitted on a fit split and reported on a holdout, and a corpus where P@10 is not capped at two or three judged-relevant postings.
 - The intervals are wide because 30 queries is 30 queries. A wide interval is the result at this size, not a reason to add queries until one narrows.
 
 **The evaluation is frozen, not recomputed from whatever the database holds.** `app/eval/frozen_snapshot.json` carries the corpus rows the judgments reference, the judged queries with their grades, and the ranked ids every configuration produced. `python -m scripts.eval --frozen app/eval/frozen_snapshot.json` prints the table above with no database at all, and a test asserts the committed snapshot still replays to these numbers and that every judged id resolves to a row in the same file. That is the point: judgments keyed to live ids would die silently the next time ingest replaced a row. A frozen snapshot also makes the next step a widening rather than a rebuild — the M9 holdout is this file with more queries and a sealed split.

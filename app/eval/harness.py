@@ -25,7 +25,7 @@ from ..services.search import get_or_create_profile
 from .judged import JudgedQuery
 from .metrics import mrr, ndcg_at_k, overlap_at_k, paired_bootstrap, precision_at_k, recall_at_k
 
-CONFIGS = ("keyword", "vector", "hybrid_rrf", "hybrid_ranked")
+CONFIGS = ("keyword", "vector", "hybrid_rrf", "hybrid_ranked", "hybrid_explained")
 
 
 @dataclass
@@ -55,7 +55,9 @@ def ranked_ids(
         return [job.id for job, _ in retriever.vector_candidates(query, filters)[:limit]]
 
     retrieved = retriever.search(query, filters=filters, limit=limit)
-    if config == "hybrid_rrf":
+    if config in {"hybrid_rrf", "hybrid_explained"}:
+        # hybrid_explained is RRF's order with the factor breakdown attached to
+        # each result and no reordering: the factors explain, they do not rank.
         return [item.job.id for item in retrieved]
 
     if profile is None and user is not None:
