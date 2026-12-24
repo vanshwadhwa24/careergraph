@@ -341,6 +341,8 @@ class JobAgent:
             learned.message_id = user_message.id
             self.preferences.upsert(self.user, learned, evidence_at=user_message.created_at)
 
+        # Flush first so the summary includes the turn that just happened.
+        self.session.flush()
         maybe_summarise(self.session, conversation, self.extractor)
         self.session.flush()
 
