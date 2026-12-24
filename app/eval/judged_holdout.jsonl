@@ -1,0 +1,27 @@
+# SEALED holdout: written and committed before any measurement, judged against the 2026-12-24 corpus snapshot
+# sealed_at: 2026-12-24T18:15 IST, corpus: app/eval/frozen_snapshot.json
+{"query_id": "h01", "intent": "role", "query": "staff nurse practitioner psychiatric remote", "judgments": [{"job_id": "25b8ba5f-f2f3-49ed-a481-adaff7654591", "grade": 3}]}
+{"query_id": "h02", "intent": "location", "query": "telehealth therapist alaska", "judgments": [{"job_id": "32fec95e-f469-4fca-961a-5ae0ef4fa88d", "grade": 3}]}
+{"query_id": "h03", "intent": "skill", "query": "senior security engineer threat hunting", "judgments": [{"job_id": "1fe96505-1190-4a86-9956-b7c2b5b2c347", "grade": 3}, {"job_id": "46410cf8-f717-4b4f-b55b-a1386ca4f62c", "grade": 2}]}
+{"query_id": "h04", "intent": "skill", "query": "fedramp security architect", "judgments": [{"job_id": "2b24719f-aae6-4af6-bbee-fecf949c112e", "grade": 3}]}
+{"query_id": "h05", "intent": "role", "query": "infrastructure security engineer", "judgments": [{"job_id": "86552428-c092-4d92-aa8b-ae82e8e4abdd", "grade": 3}, {"job_id": "e71e2f1f-fdc9-4ef9-a143-1e066c040746", "grade": 2}]}
+{"query_id": "h06", "intent": "skill", "query": "rails tech lead", "judgments": [{"job_id": "6d8113e5-32b9-46e9-bb8c-0fcfb14aaba0", "grade": 3}]}
+{"query_id": "h07", "intent": "skill", "query": "senior react developer", "judgments": [{"job_id": "117e725d-9b78-4b3e-b377-cbd234ed7f4e", "grade": 3}, {"job_id": "98ddc349-db47-48d9-802c-fbd3b1f8fbd1", "grade": 1}]}
+{"query_id": "h08", "intent": "skill", "query": "full stack developer java react", "judgments": [{"job_id": "98ddc349-db47-48d9-802c-fbd3b1f8fbd1", "grade": 3}, {"job_id": "2e36d4e1-b436-4ba0-8971-b2e66c73487e", "grade": 2}]}
+{"query_id": "h09", "intent": "role", "query": "wordpress plugin developer", "judgments": [{"job_id": "8756e1ac-8f6a-45e0-85e2-37e94aa18864", "grade": 3}]}
+{"query_id": "h10", "intent": "entity", "query": "platform engineering lead actian", "judgments": [{"job_id": "6dcf72e3-f731-4a8f-b32a-1cf3aa45311a", "grade": 3}]}
+{"query_id": "h11", "intent": "entity", "query": "data platform engineer beta technologies", "judgments": [{"job_id": "aa4dfcb7-3540-49f7-96ca-009a4271e864", "grade": 3}]}
+{"query_id": "h12", "intent": "role", "query": "software engineer digital operations", "judgments": [{"job_id": "c1e9d0da-8834-49a5-bfc8-75752f8ffb07", "grade": 3}, {"job_id": "aa4dfcb7-3540-49f7-96ca-009a4271e864", "grade": 1}]}
+{"query_id": "h13", "intent": "entity", "query": "AI platform developer maintainx", "judgments": [{"job_id": "985ccb60-1532-44ee-89df-34b32b9d6e1e", "grade": 3}]}
+{"query_id": "h14", "intent": "entity", "query": "technical recruiter fastly", "judgments": [{"job_id": "3dd55be3-95a8-473e-9d36-055b71205ba5", "grade": 3}]}
+{"query_id": "h15", "intent": "role", "query": "human resources business partner", "judgments": [{"job_id": "b90d390a-eab2-47c1-a129-0edd443e0041", "grade": 3}]}
+{"query_id": "h16", "intent": "entity", "query": "corporate paralegal kaseya", "judgments": [{"job_id": "8834023f-a49a-4695-aea4-37ba1bca19a0", "grade": 3}]}
+{"query_id": "h17", "intent": "entity", "query": "deal desk deepgram", "judgments": [{"job_id": "f77285ac-0643-432d-b2cd-66ffe7a12a8d", "grade": 3}, {"job_id": "f49df52b-8ee1-467f-a6e2-0c252df54cee", "grade": 1}]}
+{"query_id": "h18", "intent": "role", "query": "product manager billing identity marketplace", "judgments": [{"job_id": "f49df52b-8ee1-467f-a6e2-0c252df54cee", "grade": 3}]}
+{"query_id": "h19", "intent": "role", "query": "enterprise account executive central", "judgments": [{"job_id": "22e11cc9-ff0b-47f9-89aa-d7cfaba6ff97", "grade": 3}, {"job_id": "63c76385-3a23-479d-b21f-8955b28b8204", "grade": 2}]}
+{"query_id": "h20", "intent": "role", "query": "outbound account executive", "judgments": [{"job_id": "ce377a59-cad3-43b5-91f9-342bc55bf799", "grade": 3}, {"job_id": "8275a2fb-68af-40ff-b100-c1067a6153cb", "grade": 1}]}
+{"query_id": "h21", "intent": "role", "query": "sales engineer strategic accounts", "judgments": [{"job_id": "35277b33-e376-4b12-9b45-403edbe1153c", "grade": 3}, {"job_id": "2bcaea26-5a0b-407f-b25d-63871462a211", "grade": 2}]}
+{"query_id": "h22", "intent": "entity", "query": "solutions engineering manager grafana", "judgments": [{"job_id": "5ab47a61-9242-41ae-b7f6-aa8a008b836a", "grade": 3}]}
+{"query_id": "h23", "intent": "entity", "query": "clinical research associate anteris", "judgments": [{"job_id": "00df963b-95c7-4c71-8338-a7266e6dfa7a", "grade": 3}, {"job_id": "57eb4e45-2d18-49cd-89c0-88d483a6bd4f", "grade": 1}]}
+{"query_id": "h24", "intent": "role", "query": "immigration attorney enterprise accounts", "judgments": [{"job_id": "ea8b7812-ce0a-45e2-9e65-aad0af830ee0", "grade": 3}, {"job_id": "0274364d-2416-4dad-8af1-5457cf608c3e", "grade": 3}]}
+{"query_id": "h25", "intent": "role", "query": "vice president customer success", "judgments": [{"job_id": "4fe3c4da-c3f3-4246-8992-520fff1032bd", "grade": 3}]}
