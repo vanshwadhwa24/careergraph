@@ -221,3 +221,16 @@ class RunOut(BaseModel):
     baseline: int | None = None
     started_at: datetime
     finished_at: datetime | None = None
+
+
+class EventRequest(BaseModel):
+    kind: str = Field(default="impression", pattern="^(impression|view|click|save|unsave|dismiss)$")
+    idempotency_key: str | None = Field(default=None, max_length=128)
+
+
+class EventOut(BaseModel):
+    id: uuid.UUID
+    job_id: uuid.UUID
+    kind: str
+    duplicate: bool = False
+    created_at: datetime | None = None

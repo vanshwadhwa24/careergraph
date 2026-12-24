@@ -14,6 +14,7 @@ import json
 import os
 import time
 import uuid
+from threading import Lock
 
 from fastapi import Depends, Header, HTTPException, status
 from sqlalchemy import select
@@ -95,6 +96,42 @@ def current_user(
     if user is None:
         raise credentials_error
     return user
+
+
+_RATE_BUCKETS: dict[str, tuple[float, int]] = {}
+_RATE_LOCK = Lock()
+
+
+def rate_limit(authorization: str | None = Header(default=None)) -> None:
+    """A fixed window per bearer token.
+
+    In-process and therefore per-worker, which is honest for a single-process
+    deployment and the first thing to move to Redis when there is more than one.
+    """
+    limit = get_settings().rate_limit_per_minute
+    if limit <= 0 or not authorization:
+        return
+    key = hashlib.sha256(authorization.encode()).hexdigest()[:16]
+    now = time.monotonic()
+    with _RATE_LOCK:
+        window_start, count = _RATE_BUCKETS.get(key, (now, 0))
+        if now - window_start >= 60:
+            window_start, count = now, 0
+        count += 1
+        _RATE_BUCKETS[key] = (window_start, count)
+    if count > limit:
+        retry_after = max(1, int(60 - (now - window_start)))
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Rate limit of {limit} requests per minute exceeded",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+
+def reset_rate_limits() -> None:
+    """Tests and long-lived processes: forget every bucket."""
+    with _RATE_LOCK:
+        _RATE_BUCKETS.clear()
 
 
 def require_admin(x_admin_token: str | None = Header(default=None)) -> None:

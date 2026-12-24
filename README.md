@@ -184,6 +184,8 @@ Preference extraction is a separate structured-output call with a JSON schema, a
 | GET | `/jobs/{id}` | one job with its scoring factors |
 | POST, DELETE | `/jobs/{id}/save` | shortlist a job |
 | POST | `/jobs/{id}/dismiss` | reject a job; it leaves later searches |
+| GET | `/jobs/compare?ids=` | two to four postings side by side, each still explained |
+| POST | `/jobs/{id}/events` | record an impression, click, save or dismiss, once per idempotency key |
 | GET | `/jobs/saved` | the shortlist |
 | POST | `/conversations`, `/conversations/{id}/messages` | start a chat, send a message |
 | GET | `/conversations/{id}` | transcript with tool calls |
@@ -193,6 +195,10 @@ Preference extraction is a separate structured-output call with a JSON schema, a
 | POST | `/admin/jobs/{id}/merge`, `/admin/jobs/{id}/unmerge` | merge into another job, or undo it |
 | GET | `/admin/runs` | the ingestion run log, including guarded runs |
 | GET | `/health`, `/metrics` | liveness with a database check, counters |
+
+Errors are RFC 9457 problem details: `application/problem+json` with a stable `code`, a `detail`, the `status` and the `request_id` that matches the `x-request-id` response header. Every request to the jobs, conversations and profile surface is rate limited per bearer token (120 requests a minute by default, `RATE_LIMIT_PER_MINUTE`), and a client over the limit gets a 429 with `Retry-After` rather than a silent slowdown. The limiter is in-process, so it is per worker: correct for one process, and the first thing to move into Redis when there is more than one.
+
+`openapi.json` is checked in and `API.md` is generated from it by `python -m scripts.openapi`, with a curl example per endpoint. A test asserts the checked-in schema still matches the app, so the docs cannot drift from what is served.
 
 ```bash
 TOKEN=$(curl -s -X POST localhost:8000/auth/token -H 'content-type: application/json' \

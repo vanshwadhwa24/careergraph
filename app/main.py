@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import Depends, FastAPI
-from fastapi.responses import PlainTextResponse
+from fastapi import Depends, FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, PlainTextResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -17,6 +19,46 @@ from .observability import RequestLoggingMiddleware, configure_logging, render_m
 logger = logging.getLogger("careergraph")
 
 
+PROBLEM_CODES = {
+    400: "bad_request",
+    401: "unauthorized",
+    403: "forbidden",
+    404: "not_found",
+    409: "conflict",
+    422: "validation_error",
+    429: "rate_limited",
+    500: "internal_error",
+}
+
+
+def problem(
+    request: Request,
+    status_code: int,
+    detail: str,
+    *,
+    headers: dict | None = None,
+    extra: dict | None = None,
+) -> JSONResponse:
+    """RFC 9457 problem details, with a stable code and the request id."""
+    code = PROBLEM_CODES.get(status_code, "error")
+    body = {
+        "type": "about:blank",
+        "title": code.replace("_", " ").capitalize(),
+        "status": status_code,
+        "detail": detail,
+        "code": code,
+        "request_id": getattr(request.state, "request_id", None),
+    }
+    if extra:
+        body.update(extra)
+    return JSONResponse(
+        status_code=status_code,
+        media_type="application/problem+json",
+        content=body,
+        headers=headers,
+    )
+
+
 def create_app() -> FastAPI:
     configure_logging()
     app = FastAPI(
@@ -25,6 +67,14 @@ def create_app() -> FastAPI:
         description="Job discovery and recommendation API: hybrid retrieval, explainable ranking, conversational agent.",
     )
     app.add_middleware(RequestLoggingMiddleware)
+
+    @app.exception_handler(StarletteHTTPException)
+    async def http_error(request: Request, exc: StarletteHTTPException) -> JSONResponse:
+        return problem(request, exc.status_code, str(exc.detail), headers=getattr(exc, "headers", None))
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
+        return problem(request, 422, "Request validation failed", extra={"errors": exc.errors()})
 
     app.include_router(auth.router)
     app.include_router(profiles.router)

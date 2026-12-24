@@ -29,6 +29,10 @@ class Settings(BaseSettings):
     llm_provider: str = "stub"
     llm_model: str = "gpt-4o-mini"
 
+    # Requests allowed per minute per bearer token. Enough for a client
+    # scrolling results, low enough that a runaway loop is stopped.
+    rate_limit_per_minute: int = 120
+
     # Retrieval
     retrieval_candidates: int = 50
     rrf_k: int = 60

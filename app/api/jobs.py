@@ -2,21 +2,31 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..db import get_session
-from ..models import DismissedJob, Job, SavedJob, User
-from ..schemas import DismissJobRequest, JobOut, MatchOut, SaveJobRequest, SearchResponse
-from ..security import current_user
+from ..models import DismissedJob, Job, JobEvent, SavedJob, User
+from ..schemas import (
+    DismissJobRequest,
+    EventOut,
+    EventRequest,
+    JobOut,
+    MatchOut,
+    SaveJobRequest,
+    SearchResponse,
+)
+from ..security import current_user, rate_limit
 from ..services.embeddings import get_embedder
 from ..services.ranking import score_job
 from ..services.retrieval import RetrievedJob, SearchFilters
 from ..services.search import dismissed_job_ids, get_or_create_profile, saved_job_ids, search_jobs
 from .serializers import match_out
 
-router = APIRouter(prefix="/jobs", tags=["jobs"])
+router = APIRouter(prefix="/jobs", tags=["jobs"], dependencies=[Depends(rate_limit)])
+
+MAX_COMPARE = 4
 
 
 @router.get("/search", response_model=SearchResponse)
@@ -57,6 +67,91 @@ def list_saved(user: User = Depends(current_user), session: Session = Depends(ge
         target = session.get(Job, job.merged_into_id) if job.merged_into_id else job
         resolved[target.id] = target
     return list(resolved.values())
+
+
+@router.get("/compare", response_model=list[MatchOut])
+def compare_jobs(
+    ids: str = Query(description="Two to four job ids, comma separated"),
+    user: User = Depends(current_user),
+    session: Session = Depends(get_session),
+) -> list[MatchOut]:
+    """Compare up to four postings side by side, in the order asked for."""
+    wanted: list[uuid.UUID] = []
+    for raw in ids.split(","):
+        raw = raw.strip()
+        if not raw:
+            continue
+        try:
+            job_id = uuid.UUID(raw)
+        except ValueError:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Not a job id: {raw}")
+        if job_id not in wanted:
+            wanted.append(job_id)
+
+    if not 2 <= len(wanted) <= MAX_COMPARE:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Compare takes between 2 and {MAX_COMPARE} distinct job ids, got {len(wanted)}",
+        )
+
+    jobs = {job.id: job for job in session.scalars(select(Job).where(Job.id.in_(wanted))).all()}
+    missing = [str(job_id) for job_id in wanted if job_id not in jobs]
+    if missing:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=f"Job not found: {', '.join(missing)}"
+        )
+
+    profile = get_or_create_profile(session, user)
+    saved_ids, dismissed_ids = saved_job_ids(session, user), dismissed_job_ids(session, user)
+    return [
+        match_out(score_job(profile, RetrievedJob(job=jobs[job_id])), saved_ids, dismissed_ids)
+        for job_id in wanted
+    ]
+
+
+@router.post("/{job_id}/events", response_model=EventOut, status_code=status.HTTP_201_CREATED)
+def record_event(
+    job_id: uuid.UUID,
+    payload: EventRequest,
+    request: Request,
+    user: User = Depends(current_user),
+    session: Session = Depends(get_session),
+) -> EventOut:
+    """Record what a user did with a result, once per idempotency key.
+
+    A retried request with the same key returns the original event with
+    `duplicate: true` instead of counting it twice, which is what makes a
+    client safe to retry an impression or a click.
+    """
+    if session.get(Job, job_id) is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found")
+
+    if payload.idempotency_key:
+        existing = session.scalar(
+            select(JobEvent).where(
+                JobEvent.user_id == user.id, JobEvent.idempotency_key == payload.idempotency_key
+            )
+        )
+        if existing is not None:
+            return EventOut(
+                id=existing.id,
+                job_id=existing.job_id,
+                kind=existing.kind,
+                duplicate=True,
+                created_at=existing.created_at,
+            )
+
+    event = JobEvent(
+        user_id=user.id,
+        job_id=job_id,
+        kind=payload.kind,
+        idempotency_key=payload.idempotency_key,
+        request_id=getattr(request.state, "request_id", None),
+    )
+    session.add(event)
+    session.commit()
+    session.refresh(event)
+    return EventOut(id=event.id, job_id=event.job_id, kind=event.kind, created_at=event.created_at)
 
 
 @router.get("/{job_id}", response_model=MatchOut)
