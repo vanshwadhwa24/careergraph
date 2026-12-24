@@ -1,0 +1,46 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: careergraph
+          POSTGRES_PASSWORD: careergraph
+          POSTGRES_DB: careergraph
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U careergraph"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql+psycopg://careergraph:careergraph@localhost:5432/careergraph
+      TEST_DATABASE_URL: postgresql+psycopg://careergraph:careergraph@localhost:5432/careergraph
+      TOKEN_SECRET: ci-secret
+      EMBEDDING_PROVIDER: hash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements-dev.txt
+      - run: alembic upgrade head
+      - run: alembic downgrade base && alembic upgrade head
+      - run: pytest
+
+  eval-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install fastapi pydantic pydantic-settings
+      - run: python -m scripts.eval_gate

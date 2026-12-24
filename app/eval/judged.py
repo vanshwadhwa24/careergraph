@@ -24,6 +24,7 @@ class JudgedQuery:
     query_id: str
     query: str
     grades: dict[uuid.UUID, int] = field(default_factory=dict)
+    intent: str = "unspecified"
 
     @property
     def relevant(self) -> set[uuid.UUID]:
@@ -45,6 +46,7 @@ def load_judged(path: str | Path) -> list[JudgedQuery]:
                     uuid.UUID(judgment["job_id"]): int(judgment.get("grade", 1))
                     for judgment in payload.get("judgments", [])
                 },
+                intent=payload.get("intent", "unspecified"),
             )
         )
     return queries

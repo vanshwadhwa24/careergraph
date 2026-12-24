@@ -13,7 +13,13 @@ from __future__ import annotations
 import argparse
 
 from app.db import session_scope
-from app.eval.frozen import judged_stats, metrics_from_snapshot, load_snapshot, write_snapshot
+from app.eval.frozen import (
+    intent_breakdown,
+    judged_stats,
+    load_snapshot,
+    metrics_from_snapshot,
+    write_snapshot,
+)
 from app.eval.harness import arm_overlap, compare, compare_with_intervals, live_corpus, rankings_for
 from app.eval.judged import load_judged, template
 from app.observability import configure_logging
@@ -34,6 +40,7 @@ def main() -> None:
     parser.add_argument("--iterations", type=int, default=1000)
     parser.add_argument("--freeze", help="Write a frozen snapshot (corpus, judgments, rankings) to this path.")
     parser.add_argument("--frozen", help="Replay a frozen snapshot and print its table, with no database.")
+    parser.add_argument("--intents", action="store_true", help="Break NDCG@10 down by query intent.")
     args = parser.parse_args()
 
     configure_logging()
@@ -97,7 +104,23 @@ def main() -> None:
             print(
                 f"{row['config']:16} {row['ndcg_at_10']:8.3f} {row['delta']:+11.3f} {interval:>18}"
             )
-        print("30 queries gives a wide interval; a wide interval is the honest result at this size.")
+        print("A wide interval is the honest result at this size.")
+
+        if args.intents:
+            from app.eval.harness import per_query_ndcg
+
+            scores = dict(
+                zip(
+                    [item.query_id for item in judged],
+                    per_query_ndcg(
+                        session, get_embedder(), judged, config="hybrid_explained", limit=args.limit, profile=profile
+                    ),
+                )
+            )
+            print()
+            print("NDCG@10 by intent (hybrid_explained):")
+            for row in intent_breakdown(judged, scores):
+                print(f"  {row['intent']:12} {row['queries']:3} queries  {row['ndcg_at_10']:.3f}")
 
         if args.freeze:
             path = write_snapshot(

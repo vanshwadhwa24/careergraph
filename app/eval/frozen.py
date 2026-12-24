@@ -20,7 +20,7 @@ from pathlib import Path
 from .judged import JudgedQuery
 from .metrics import mrr, ndcg_at_k, precision_at_k, recall_at_k
 
-CONFIGS = ("keyword", "vector", "hybrid_rrf", "hybrid_ranked")
+CONFIGS = ("keyword", "vector", "hybrid_rrf", "hybrid_ranked", "hybrid_explained")
 
 
 def write_snapshot(
@@ -91,6 +91,22 @@ def metrics_from_snapshot(snapshot: dict) -> list[dict]:
             }
         )
     return rows
+
+
+def intent_breakdown(judged: list[JudgedQuery], scores: dict[str, float]) -> list[dict]:
+    """NDCG@10 per query intent, so a weak intent is visible rather than averaged away."""
+    buckets: dict[str, list[float]] = {}
+    for item in judged:
+        if item.query_id in scores:
+            buckets.setdefault(item.intent, []).append(scores[item.query_id])
+    return [
+        {
+            "intent": intent,
+            "queries": len(values),
+            "ndcg_at_10": round(sum(values) / len(values), 4),
+        }
+        for intent, values in sorted(buckets.items())
+    ]
 
 
 def judged_stats(judged: list[JudgedQuery]) -> dict:

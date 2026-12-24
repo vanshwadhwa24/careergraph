@@ -2,7 +2,9 @@
 
 Job discovery and recommendation for people who would rather describe what they want than fill in another filter form: plain-language search over a job database, hybrid retrieval, a ranking that explains itself, and an agent that can search, shortlist and remember preferences.
 
-**Status: in progress.** This is an MVP slice, built and run end to end on Postgres 16 with pgvector 0.6.2. What is verified and what is not is listed under [Status](#status) below.
+**Status: in progress.** This is an MVP slice, built and run end to end on Postgres 16 with pgvector 0.6.2.
+
+**Measured, on a sealed 25-query holdout:** NDCG@10 0.943 with the fused ranking (keyword 0.920, vector 0.775), Recall@50 1.000, and the same 0.943 with the factor breakdown attached as the explanation. The fusion advantage over keyword search is not statistically significant at this sample size and the README says so rather than rounding it up; the full table, intervals, per-intent breakdown and error analysis are in [EVALUATION.md](EVALUATION.md). What is verified and what is not is listed under [Status](#status) below.
 
 ## What it does
 
