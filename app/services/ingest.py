@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import hashlib
 import re
-from dataclasses import dataclass
+import uuid
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 import httpx
@@ -18,8 +19,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
-from ..models import Job
+from ..models import IngestionRun, Job
 from .embeddings import Embedder
+from .lifecycle import LifecycleOutcome, apply_lifecycle
 
 CURRENCY_SYMBOLS = {"$": "USD", "₹": "INR", "€": "EUR", "£": "GBP", "¥": "JPY"}
 CURRENCY_CODES = ("USD", "INR", "EUR", "GBP", "CAD", "AUD", "SGD", "JPY")
@@ -64,6 +66,9 @@ class IngestStats:
     inserted: int = 0
     updated: int = 0
     skipped: int = 0
+    reopened: int = 0
+    run_id: uuid.UUID | None = None
+    lifecycle: LifecycleOutcome | None = None
 
 
 def parse_salary(text: str | None) -> tuple[int | None, int | None, str]:
@@ -194,7 +199,20 @@ def fetch_remotive(limit: int = 100, base_url: str | None = None, client: httpx.
     return payload.get("jobs", [])
 
 
-def upsert_jobs(session: Session, jobs: list[NormalizedJob], embedder: Embedder) -> IngestStats:
+def upsert_jobs(
+    session: Session,
+    jobs: list[NormalizedJob],
+    embedder: Embedder,
+    *,
+    now: datetime | None = None,
+) -> IngestStats:
+    """Insert or refresh postings, and mark the ones we saw as seen.
+
+    A job that comes back after being closed is reopened here, immediately:
+    waiting for the next full run would leave a live posting hidden behind a
+    status nobody could explain.
+    """
+    now = now or datetime.now(timezone.utc)
     stats = IngestStats(fetched=len(jobs))
     if not jobs:
         return stats
@@ -233,10 +251,19 @@ def upsert_jobs(session: Session, jobs: list[NormalizedJob], embedder: Embedder)
                     posted_at=normalized.posted_at,
                     content_hash=normalized.content_hash,
                     embedding=vector,
+                    first_seen_at=now,
+                    last_seen_at=now,
                 )
             )
             stats.inserted += 1
             continue
+
+        row.last_seen_at = now
+        row.missed_runs = 0
+        if row.status != "active":
+            row.status = "active"
+            row.reposted_at = now
+            stats.reopened += 1
 
         if row.content_hash == normalized.content_hash:
             stats.skipped += 1
@@ -264,7 +291,53 @@ def upsert_jobs(session: Session, jobs: list[NormalizedJob], embedder: Embedder)
     return stats
 
 
-def run_ingest(session: Session, embedder: Embedder, limit: int = 100, client: httpx.Client | None = None) -> IngestStats:
-    raw_jobs = fetch_remotive(limit=limit, client=client)
-    normalized = [normalize_remotive(raw) for raw in raw_jobs if raw.get("id") is not None]
-    return upsert_jobs(session, normalized, embedder)
+def run_ingest(
+    session: Session,
+    embedder: Embedder,
+    limit: int = 100,
+    client: httpx.Client | None = None,
+    *,
+    full: bool = False,
+    now: datetime | None = None,
+) -> IngestStats:
+    """One ingestion attempt, with its run log row and lifecycle pass.
+
+    `full=True` means the fetch was the source's whole catalogue, which is the
+    only case where a missing posting is evidence that it closed.
+    """
+    now = now or datetime.now(timezone.utc)
+    run = IngestionRun(source="remotive", full=full, started_at=now)
+    session.add(run)
+    session.flush()
+
+    try:
+        raw_jobs = fetch_remotive(limit=limit, client=client)
+        normalized = [normalize_remotive(raw) for raw in raw_jobs if raw.get("id") is not None]
+        stats = upsert_jobs(session, normalized, embedder, now=now)
+    except Exception as exc:
+        run.status = "failed"
+        run.error_sample = f"{type(exc).__name__}: {exc}"[:500]
+        run.finished_at = datetime.now(timezone.utc)
+        session.flush()
+        raise
+
+    run.fetched = stats.fetched
+    run.inserted = stats.inserted
+    run.updated = stats.updated
+    run.skipped = stats.skipped
+    run.reopened = stats.reopened
+
+    outcome = apply_lifecycle(
+        session,
+        "remotive",
+        {job.external_id for job in normalized},
+        now=now,
+        full=full,
+        run=run,
+    )
+    run.finished_at = datetime.now(timezone.utc)
+    session.flush()
+
+    stats.run_id = run.id
+    stats.lifecycle = outcome
+    return stats

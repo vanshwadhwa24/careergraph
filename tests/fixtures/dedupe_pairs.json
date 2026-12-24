@@ -1,0 +1,302 @@
+[
+  {
+    "id": "backend",
+    "company": "Acme",
+    "left_title": "Senior Backend Engineer",
+    "left_description": "We are hiring a backend engineer to build and operate Python services on Postgres. You will own APIs, tune SQL, and work with product on a small team.",
+    "right_title": "Senior Backend Engineer (Python)",
+    "right_description": "Own backend services in Python on Postgres: APIs, SQL tuning, and working closely with product on a small team. We are hiring a backend engineer.",
+    "duplicate": true,
+    "split": "fit"
+  },
+  {
+    "id": "frontend",
+    "company": "Acme",
+    "left_title": "Frontend Developer",
+    "left_description": "Build accessible interfaces in React and TypeScript, pair with designers, and ship weekly to a large user base.",
+    "right_title": "Frontend Developer",
+    "right_description": "Ship accessible React and TypeScript interfaces with designers weekly to a large user base.",
+    "duplicate": true,
+    "split": "fit"
+  },
+  {
+    "id": "ml",
+    "company": "Acme",
+    "left_title": "Machine Learning Engineer",
+    "left_description": "Train and evaluate models, build the pipelines that feed them, and take them into production with the platform team.",
+    "right_title": "Machine Learning Engineer",
+    "right_description": "Train, evaluate and deploy models, owning the data pipelines that feed them alongside the platform team.",
+    "duplicate": true,
+    "split": "holdout"
+  },
+  {
+    "id": "qa",
+    "company": "Acme",
+    "left_title": "QA Engineer",
+    "left_description": "Write and maintain automated test suites, triage failures, and work with engineers to close coverage gaps.",
+    "right_title": "QA Engineer - Automation",
+    "right_description": "Write and maintain automated test suites, triage failures, and work with engineers to close coverage gaps.",
+    "duplicate": true,
+    "split": "fit"
+  },
+  {
+    "id": "data",
+    "company": "Acme",
+    "left_title": "Data Engineer",
+    "left_description": "Model the warehouse, build dbt pipelines and dashboards, and answer questions with SQL.",
+    "right_title": "Data Engineer (Analytics)",
+    "right_description": "Model the warehouse, build dbt pipelines and dashboards, and answer questions with SQL.",
+    "duplicate": true,
+    "split": "fit"
+  },
+  {
+    "id": "devops",
+    "company": "Acme",
+    "left_title": "DevOps Engineer",
+    "left_description": "Run the Kubernetes platform, own CI pipelines, and keep deploys boring.",
+    "right_title": "DevOps Engineer",
+    "right_description": "Run the Kubernetes platform, own CI pipelines, and keep deploys boring.",
+    "duplicate": true,
+    "split": "holdout"
+  },
+  {
+    "id": "fullstack",
+    "company": "Acme",
+    "left_title": "Full Stack Developer",
+    "left_description": "Build accessible interfaces in React and TypeScript, pair with designers, and ship weekly to a large user base. We are hiring a backend engineer to build and operate Python services on Postgres. You will own APIs, tune SQL, and work with product on a small team.",
+    "right_title": "Full Stack Developer (React)",
+    "right_description": "Ship accessible React and TypeScript interfaces with designers weekly to a large user base. Own backend services in Python on Postgres: APIs, SQL tuning, and working closely with product on a small team. We are hiring a backend engineer.",
+    "duplicate": true,
+    "split": "fit"
+  },
+  {
+    "id": "sre",
+    "company": "Acme",
+    "left_title": "Site Reliability Engineer",
+    "left_description": "Keep production reliable: SLOs, incident response, and the tooling that makes both easier.",
+    "right_title": "Site Reliability Engineer",
+    "right_description": "Keep production reliable: SLOs, incident response, and the tooling that makes both easier.",
+    "duplicate": true,
+    "split": "fit"
+  },
+  {
+    "id": "ios",
+    "company": "Acme",
+    "left_title": "iOS Developer",
+    "left_description": "Ship features in Swift for our iOS app, from design handoff to App Store release.",
+    "right_title": "iOS Developer",
+    "right_description": "Ship features in Swift for our iOS app, from design handoff to App Store release.",
+    "duplicate": true,
+    "split": "holdout"
+  },
+  {
+    "id": "be3",
+    "company": "Acme",
+    "left_title": "Backend Engineer II",
+    "left_description": "We are hiring a backend engineer to build and operate Python services on Postgres. You will own APIs, tune SQL, and work with product on a small team.",
+    "right_title": "Backend Engineer II",
+    "right_description": "Own backend services in Python on Postgres: APIs, SQL tuning, and working closely with product on a small team. We are hiring a backend engineer.",
+    "duplicate": true,
+    "split": "fit"
+  },
+  {
+    "id": "fe3",
+    "company": "Acme",
+    "left_title": "React Developer",
+    "left_description": "Build accessible interfaces in React and TypeScript, pair with designers, and ship weekly to a large user base.",
+    "right_title": "React Developer",
+    "right_description": "Ship accessible React and TypeScript interfaces with designers weekly to a large user base.",
+    "duplicate": true,
+    "split": "fit"
+  },
+  {
+    "id": "data2",
+    "company": "Acme",
+    "left_title": "Analytics Engineer",
+    "left_description": "Model the warehouse, build dbt pipelines and dashboards, and answer questions with SQL.",
+    "right_title": "Analytics Engineer",
+    "right_description": "Model the warehouse, build dbt pipelines and dashboards, and answer questions with SQL.",
+    "duplicate": true,
+    "split": "holdout"
+  },
+  {
+    "id": "senior-vs-two",
+    "company": "Acme",
+    "left_title": "Senior Software Engineer",
+    "left_description": "We are hiring a backend engineer to build and operate Python services on Postgres. You will own APIs, tune SQL, and work with product on a small team.",
+    "right_title": "Software Engineer II",
+    "right_description": "Own backend services in Python on Postgres: APIs, SQL tuning, and working closely with product on a small team. We are hiring a backend engineer.",
+    "duplicate": false,
+    "split": "fit"
+  },
+  {
+    "id": "engineer-vs-senior",
+    "company": "Acme",
+    "left_title": "Software Engineer",
+    "left_description": "We are hiring a backend engineer to build and operate Python services on Postgres. You will own APIs, tune SQL, and work with product on a small team.",
+    "right_title": "Senior Software Engineer",
+    "right_description": "Own backend services in Python on Postgres: APIs, SQL tuning, and working closely with product on a small team. We are hiring a backend engineer.",
+    "duplicate": false,
+    "split": "fit"
+  },
+  {
+    "id": "back-vs-front",
+    "company": "Acme",
+    "left_title": "Backend Engineer",
+    "left_description": "We are hiring a backend engineer to build and operate Python services on Postgres. You will own APIs, tune SQL, and work with product on a small team.",
+    "right_title": "Frontend Engineer",
+    "right_description": "Build accessible interfaces in React and TypeScript, pair with designers, and ship weekly to a large user base.",
+    "duplicate": false,
+    "split": "holdout"
+  },
+  {
+    "id": "analyst-vs-engineer",
+    "company": "Acme",
+    "left_title": "Data Analyst",
+    "left_description": "Model the warehouse, build dbt pipelines and dashboards, and answer questions with SQL.",
+    "right_title": "Data Engineer",
+    "right_description": "Model the warehouse, build dbt pipelines and dashboards, and answer questions with SQL.",
+    "duplicate": false,
+    "split": "fit"
+  },
+  {
+    "id": "pm-vs-designer",
+    "company": "Acme",
+    "left_title": "Product Manager",
+    "left_description": "Own the roadmap for the billing area, run discovery with customers, and write the specs engineering builds from.",
+    "right_title": "Product Designer",
+    "right_description": "Build accessible interfaces in React and TypeScript, pair with designers, and ship weekly to a large user base.",
+    "duplicate": false,
+    "split": "fit"
+  },
+  {
+    "id": "devops-vs-sre",
+    "company": "Acme",
+    "left_title": "DevOps Engineer",
+    "left_description": "Run the Kubernetes platform, own CI pipelines, and keep deploys boring.",
+    "right_title": "Site Reliability Engineer",
+    "right_description": "Keep production reliable: SLOs, incident response, and the tooling that makes both easier.",
+    "duplicate": false,
+    "split": "holdout"
+  },
+  {
+    "id": "qa-vs-qa-intern",
+    "company": "Acme",
+    "left_title": "QA Engineer",
+    "left_description": "Write and maintain automated test suites, triage failures, and work with engineers to close coverage gaps.",
+    "right_title": "QA Intern",
+    "right_description": "Write and maintain automated test suites, triage failures, and work with engineers to close coverage gaps.",
+    "duplicate": false,
+    "split": "fit"
+  },
+  {
+    "id": "em-vs-senior-em",
+    "company": "Acme",
+    "left_title": "Engineering Manager",
+    "left_description": "Lead a team of six engineers, own delivery and hiring, and partner with product on planning.",
+    "right_title": "Senior Engineering Manager",
+    "right_description": "Lead a team of six engineers, own delivery and hiring, and partner with product on planning.",
+    "duplicate": false,
+    "split": "fit"
+  },
+  {
+    "id": "ios-vs-android",
+    "company": "Acme",
+    "left_title": "iOS Developer",
+    "left_description": "Ship features in Swift for our iOS app, from design handoff to App Store release.",
+    "right_title": "Android Developer",
+    "right_description": "Ship features in Kotlin for our Android app, from design handoff to Play Store release.",
+    "duplicate": false,
+    "split": "holdout"
+  },
+  {
+    "id": "backend-vs-ml",
+    "company": "Acme",
+    "left_title": "Backend Engineer",
+    "left_description": "We are hiring a backend engineer to build and operate Python services on Postgres. You will own APIs, tune SQL, and work with product on a small team.",
+    "right_title": "Machine Learning Engineer",
+    "right_description": "Train and evaluate models, build the pipelines that feed them, and take them into production with the platform team.",
+    "duplicate": false,
+    "split": "fit"
+  },
+  {
+    "id": "engineer-vs-lead",
+    "company": "Acme",
+    "left_title": "Software Engineer",
+    "left_description": "We are hiring a backend engineer to build and operate Python services on Postgres. You will own APIs, tune SQL, and work with product on a small team.",
+    "right_title": "Lead Software Engineer",
+    "right_description": "Own backend services in Python on Postgres: APIs, SQL tuning, and working closely with product on a small team. We are hiring a backend engineer.",
+    "duplicate": false,
+    "split": "fit"
+  },
+  {
+    "id": "front-vs-full",
+    "company": "Acme",
+    "left_title": "Frontend Developer",
+    "left_description": "Build accessible interfaces in React and TypeScript, pair with designers, and ship weekly to a large user base.",
+    "right_title": "Full Stack Developer",
+    "right_description": "Build accessible interfaces in React and TypeScript, pair with designers, and ship weekly to a large user base. We are hiring a backend engineer to build and operate Python services on Postgres. You will own APIs, tune SQL, and work with product on a small team.",
+    "duplicate": false,
+    "split": "holdout"
+  },
+  {
+    "id": "devops-vs-platform",
+    "company": "Acme",
+    "left_title": "DevOps Engineer",
+    "left_description": "Run the Kubernetes platform, own CI pipelines, and keep deploys boring.",
+    "right_title": "Platform Engineer",
+    "right_description": "Run the Kubernetes platform, own CI pipelines, and keep deploys boring.",
+    "duplicate": false,
+    "split": "fit"
+  },
+  {
+    "id": "data-vs-ml",
+    "company": "Acme",
+    "left_title": "Data Engineer",
+    "left_description": "Model the warehouse, build dbt pipelines and dashboards, and answer questions with SQL.",
+    "right_title": "Machine Learning Engineer",
+    "right_description": "Train and evaluate models, build the pipelines that feed them, and take them into production with the platform team.",
+    "duplicate": false,
+    "split": "fit"
+  },
+  {
+    "id": "junior-vs-senior",
+    "company": "Acme",
+    "left_title": "Junior Backend Engineer",
+    "left_description": "We are hiring a backend engineer to build and operate Python services on Postgres. You will own APIs, tune SQL, and work with product on a small team.",
+    "right_title": "Senior Backend Engineer",
+    "right_description": "Own backend services in Python on Postgres: APIs, SQL tuning, and working closely with product on a small team. We are hiring a backend engineer.",
+    "duplicate": false,
+    "split": "holdout"
+  },
+  {
+    "id": "ii-vs-iii",
+    "company": "Acme",
+    "left_title": "Software Engineer II",
+    "left_description": "We are hiring a backend engineer to build and operate Python services on Postgres. You will own APIs, tune SQL, and work with product on a small team.",
+    "right_title": "Software Engineer III",
+    "right_description": "Own backend services in Python on Postgres: APIs, SQL tuning, and working closely with product on a small team. We are hiring a backend engineer.",
+    "duplicate": false,
+    "split": "fit"
+  },
+  {
+    "id": "pm-vs-engineering-manager",
+    "company": "Acme",
+    "left_title": "Product Manager",
+    "left_description": "Own the roadmap for the billing area, run discovery with customers, and write the specs engineering builds from.",
+    "right_title": "Engineering Manager",
+    "right_description": "Lead a team of six engineers, own delivery and hiring, and partner with product on planning.",
+    "duplicate": false,
+    "split": "fit"
+  },
+  {
+    "id": "qa-vs-support",
+    "company": "Acme",
+    "left_title": "QA Engineer",
+    "left_description": "Write and maintain automated test suites, triage failures, and work with engineers to close coverage gaps.",
+    "right_title": "Support Engineer",
+    "right_description": "Write and maintain automated test suites, triage failures, and work with engineers to close coverage gaps.",
+    "duplicate": false,
+    "split": "holdout"
+  }
+]

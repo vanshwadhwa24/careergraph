@@ -48,10 +48,15 @@ def search(
 
 @router.get("/saved", response_model=list[JobOut])
 def list_saved(user: User = Depends(current_user), session: Session = Depends(get_session)) -> list[Job]:
-    rows = session.scalars(
+    saved = session.scalars(
         select(Job).join(SavedJob, SavedJob.job_id == Job.id).where(SavedJob.user_id == user.id)
     ).all()
-    return list(rows)
+    # A saved job whose duplicate won the merge is shown as the winner, once.
+    resolved: dict[uuid.UUID, Job] = {}
+    for job in saved:
+        target = session.get(Job, job.merged_into_id) if job.merged_into_id else job
+        resolved[target.id] = target
+    return list(resolved.values())
 
 
 @router.get("/{job_id}", response_model=MatchOut)

@@ -13,6 +13,7 @@ from typing import Any
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     Computed,
     DateTime,
     Float,
@@ -23,6 +24,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -34,6 +36,22 @@ EMBEDDING_DIM = get_settings().embedding_dim
 SEARCH_DOCUMENT = (
     "to_tsvector('english', coalesce(title, '') || ' ' || coalesce(company, '') "
     "|| ' ' || coalesce(description, '') || ' ' || coalesce(tags_text, ''))"
+)
+
+# Identity for cross-source dedupe. Lowercase, punctuation and runs of spaces
+# to single spaces, and the legal suffix off the company, so "Acme, Inc." and
+# "Acme Inc" block together. Generated in the database so a row's identity
+# cannot drift from its text, the same reason search_tsv is generated.
+COMPANY_SUFFIXES = (
+    "(( inc| llc| ltd| limited| gmbh| corp| corporation| company| pvt| private| plc| co| sa| ag))+$"
+)
+_NORMALISED = (
+    "regexp_replace(regexp_replace(lower(coalesce({column}, '')), "
+    "'[^a-z0-9]+', ' ', 'g'), ' +', ' ', 'g')"
+)
+TITLE_NORM = "btrim(" + _NORMALISED.format(column="title") + ")"
+COMPANY_NORM = (
+    "btrim(regexp_replace(btrim(" + _NORMALISED.format(column="company") + f"), '{COMPANY_SUFFIXES}', '', 'g'))"
 )
 
 
@@ -99,10 +117,28 @@ class Job(Base):
     # Denormalised tag text so the tsvector can be a stored generated column.
     tags_text: Mapped[str] = mapped_column(Text, default="")
     search_tsv: Mapped[str] = mapped_column(TSVECTOR, Computed(SEARCH_DOCUMENT, persisted=True), nullable=True)
+    title_norm: Mapped[str] = mapped_column(Text, Computed(TITLE_NORM, persisted=True), nullable=True)
+    company_norm: Mapped[str] = mapped_column(Text, Computed(COMPANY_NORM, persisted=True), nullable=True)
     embedding: Mapped[Any] = mapped_column(Vector(EMBEDDING_DIM), nullable=True)
+
+    # Lifecycle: a job that leaves a feed is closed, not deleted, so a saved
+    # job keeps pointing at something and "why did this vanish" has an answer.
+    status: Mapped[str] = mapped_column(String(16), default="active", server_default="active")
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    missed_runs: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    closed_reason: Mapped[str] = mapped_column(Text, default="", server_default="")
+    reposted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    # Set on the losing row of a merge. Search skips these; unmerge clears it.
+    merged_into_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("jobs.id", ondelete="SET NULL"), nullable=True
+    )
 
     __table_args__ = (
         UniqueConstraint("source", "external_id", name="uq_jobs_source_external_id"),
+        CheckConstraint("status IN ('active', 'stale', 'closed')", name="ck_jobs_status"),
         Index("ix_jobs_search_tsv", "search_tsv", postgresql_using="gin"),
         Index(
             "ix_jobs_embedding_hnsw",
@@ -113,6 +149,19 @@ class Job(Base):
         ),
         Index("ix_jobs_posted_at", "posted_at"),
         Index("ix_jobs_remote", "remote"),
+        Index("ix_jobs_company_norm", "company_norm"),
+        Index(
+            "ix_jobs_title_trgm",
+            "title_norm",
+            postgresql_using="gin",
+            postgresql_ops={"title_norm": "gin_trgm_ops"},
+        ),
+        Index("ix_jobs_merged_into", "merged_into_id"),
+        Index(
+            "ix_jobs_live",
+            "posted_at",
+            postgresql_where=text("status = 'active' AND merged_into_id IS NULL"),
+        ),
     )
 
 
@@ -200,3 +249,70 @@ class DismissedJob(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     __table_args__ = (UniqueConstraint("user_id", "job_id", name="uq_dismissed_jobs_user_job"),)
+
+
+class JobDuplicate(Base):
+    """An audited merge: the losing row, the winner, and how to undo it.
+
+    Nothing is deleted on a merge. The loser keeps its source identity and gets
+    `merged_into_id`; the winner's overwritten fields are snapshotted here, so
+    unmerge puts both rows back exactly as they were.
+    """
+
+    __tablename__ = "job_duplicates"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    loser_job_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False
+    )
+    winner_job_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False
+    )
+    method: Mapped[str] = mapped_column(String(24), nullable=False)  # canonical_url | content_hash | trigram | manual
+    score: Mapped[float] = mapped_column(Float, default=0.0)
+    reason: Mapped[str] = mapped_column(Text, default="")
+    actor: Mapped[str] = mapped_column(String(64), default="")
+    winner_before: Mapped[dict] = mapped_column(JSONB, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    reverted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        CheckConstraint("loser_job_id <> winner_job_id", name="ck_job_duplicates_distinct"),
+        Index(
+            "uq_job_duplicates_active_loser",
+            "loser_job_id",
+            unique=True,
+            postgresql_where=text("reverted_at IS NULL"),
+        ),
+        Index("ix_job_duplicates_winner", "winner_job_id"),
+    )
+
+
+class IngestionRun(Base):
+    """One ingestion attempt, and what the lifecycle job did with it.
+
+    The run log is what the mass-closure guard reads: a source that suddenly
+    returns a fraction of its usual count is treated as broken rather than as
+    a catalogue that emptied overnight.
+    """
+
+    __tablename__ = "ingestion_runs"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    source: Mapped[str] = mapped_column(String(32), nullable=False)
+    full: Mapped[bool] = mapped_column(Boolean, default=False)
+    # ok | partial | guarded | guard_released | failed
+    status: Mapped[str] = mapped_column(String(24), default="ok")
+    fetched: Mapped[int] = mapped_column(Integer, default=0)
+    inserted: Mapped[int] = mapped_column(Integer, default=0)
+    updated: Mapped[int] = mapped_column(Integer, default=0)
+    skipped: Mapped[int] = mapped_column(Integer, default=0)
+    staled: Mapped[int] = mapped_column(Integer, default=0)
+    closed: Mapped[int] = mapped_column(Integer, default=0)
+    reopened: Mapped[int] = mapped_column(Integer, default=0)
+    baseline: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    error_sample: Mapped[str] = mapped_column(Text, default="")
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (Index("ix_ingestion_runs_source_started", "source", "started_at"),)

@@ -10,6 +10,7 @@ Job discovery and recommendation for people who would rather describe what they 
 - Ingests postings from Remotive's public JSON API, idempotently.
 - Answers `GET /jobs/search?q=...` with ranked results, and every result carries the factors that produced its score plus the gaps it found (missing skills, salary below your floor, role more senior than your target, location).
 - Saves, unsaves and dismisses jobs per user. Dismissed jobs drop out of later searches.
+- Merges the same posting arriving from two feeds, reversibly, and closes a job that stopped appearing instead of deleting it.
 - Runs a conversational agent that calls tools (`search_jobs`, `get_job`, `save_job`, `dismiss_job`, `get_profile`), explains matches in a sentence, and extracts durable preferences into rows so they persist across conversations.
 - Signs users in with bearer tokens, scopes every write to the caller, logs one JSON line per request and exposes Prometheus-style counters at `/metrics`.
 
@@ -20,10 +21,12 @@ Verified in the environment it was built in:
 - `alembic upgrade head` against PostgreSQL 16.2 with pgvector 0.6.2, creating 9 tables, a stored `tsvector` column, a GIN index on it and an HNSW index on the 384-dimension embedding column.
 - `python -m scripts.ingest --limit 150` against the live Remotive API: 12 postings fetched, 12 inserted, 12 embedded.
 - The API served under `uvicorn`: register, token, profile, search, save, shortlist, conversation and admin ingest endpoints all returned 2xx on real ingested data.
-- `pytest`: 35 tests pass against a real Postgres (schema, retrieval, ranking, agent loop, ingestion, API).
+- `pytest`: the suite passes against a real Postgres (schema and migrations, retrieval, ranking, dedupe, lifecycle, agent loop, ingestion, API).
+- `alembic upgrade head` and `downgrade base` both run cleanly, so the schema can be rebuilt from scratch and taken back.
 
 Not verified, and not claimed:
 
+- Only one source is wired up, so the cross-source dedupe has no real cross-source pairs to work on yet. The measured duplicate rate on the live corpus is therefore 0%, and the evidence for the thresholds is the 30-pair labelled sample in `tests/fixtures/dedupe_pairs.json`, not a hand-checked 500-job sample.
 - The Dockerfile and `docker-compose.yml` were written but never built here: the build environment had no Docker daemon.
 - The OpenAI provider (`EMBEDDING_PROVIDER=openai`, `LLM_PROVIDER=openai`) is implemented but was never called against the live API, because there was no API key. The agent loop itself is covered by tests that drive it with a scripted LLM.
 - Only one job source is wired up (Remotive). Nothing else has been tested against real postings.
@@ -94,6 +97,28 @@ Bottlenecks to expect as data grows: the HNSW index needs `maintenance_work_mem`
     gaps: ['does not mention python, fastapi, sql, postgresql']
 ```
 
+## Dedupe and lifecycle
+
+Two feeds describing one job should be one row, and a job that stops appearing should stop appearing in results without vanishing from the database.
+
+**Three levels of identity.** Within a source, `(source, external_id)` is the unique constraint, so a re-fetch never makes a row. Across sources, a shared canonical URL or a shared content hash proposes a pair, but only when the normalised company agrees too: a generic careers link is not a requisition ID. Everything else blocks on the normalised company and compares titles and descriptions.
+
+**The title comparison is containment, not distance.** Feeds add qualifiers ("(Python)", "- Automation", "(Analytics)"), and a symmetric similarity punishes the pair twice for them. Title similarity is 0.7 × token containment + 0.3 × trigram Jaccard; the description is 5-word shingle Jaccard. The score is 0.75 × title + 0.25 × description.
+
+**Seniority markers veto a merge.** `Senior Software Engineer` against `Software Engineer II` is not one job seen twice, and `Software Engineer II` against `Software Engineer III` is two. A pair whose seniority signature differs is never merged automatically; it is reported for review. That rule is why the duplicate rate here is not tuned down to a target: a lower rate bought with false merges would hide real postings.
+
+**Blocking runs on pg_trgm.** A GIN index on `title_norm` and the `%` operator produce the candidate pairs; the score itself is computed in Python from that blocked set, so the function the calibration measures is the function production uses. The first version of this shipped without pg_trgm because the bundled test Postgres had no contrib extensions, which let the test harness decide the production design; the fixture now creates the extension, so the suite runs the schema production runs.
+
+**Thresholds come from a labelled sample, and the reported number is out of sample.** The 30 pairs in `tests/fixtures/dedupe_pairs.json` are split 20 fit and 10 holdout. The first cut of this shipped thresholds that had been chosen by looking at all 30 and then reported precision 1.000 and recall 1.000 on the same 30, which measures the fit rather than the method. The thresholds are now chosen on the fit split only: 0.72 is the highest merge threshold that keeps recall at 1.000 there (0.75 drops it to 0.750). On the 10 held-out pairs at 0.72 the result is precision 1.000 and recall 1.000, but that is four duplicate pairs, so it is a sanity check and not evidence. `python -m scripts.dedupe --calibrate` prints both splits at every threshold. Real calibration needs a few hundred hand-judged pairs, which only a second source makes possible.
+
+**A merge is reversible, and reversibility is tested.** The loser keeps its `source`, `external_id` and `content_hash`; only `merged_into_id` is set. The winner's overwritten fields are snapshotted in `job_duplicates.winner_before`. `unmerge` clears the pointer and restores those fields, and the test that matters merges, unmerges, then re-ingests the loser and asserts the row count and ids are unchanged. The winner's vector is deliberately not rebuilt on a merge: it is rebuilt on its next ingest, because re-embedding inside a merge would make an unmerge lossy.
+
+**Lifecycle.** A full run refreshes `last_seen_at`; two consecutive misses make a job `stale`, four make it `closed` with a `closed_at` and a reason, and a job that comes back is `active` again with `reposted_at` set. A limited fetch (`--limit`) never changes a status: it says nothing about the postings it did not ask for.
+
+**The mass-closure guard.** Before closing anything, a full run is compared with the median fetched count of the source's last five trustworthy runs. If it returns under 60% of that baseline and the baseline is at least 20 postings, the run is marked `guarded` and no closures are applied; the jobs stay active, the run log shows the ratio, and the operator can look before anything closes. Two consecutive guarded runs mean the drop is real rather than a broken fetch, so the third adopts the new level and closures resume. The guard therefore errs in one direction on purpose: a user may see a job that has closed, never lose one that has not.
+
+The case it is built for is a source that genuinely drops half its catalogue overnight. The first such run closes nothing and says so in the run log; the second still closes nothing; the third accepts that the catalogue really is smaller and closes the missing postings. If the drop was in fact a parser bug, nothing was lost: the rows were never deleted, and the next run that sees them reopens them.
+
 ## The agent
 
 `JobAgent` sends the conversation plus five tool schemas to the model, executes whatever tool calls come back, appends the results as tool messages, and stops when the model answers without a tool call (capped at 6 steps). Every step is persisted, so a conversation can be replayed.
@@ -114,7 +139,11 @@ Preference extraction is a separate structured-output call with a JSON schema, a
 | GET | `/jobs/saved` | the shortlist |
 | POST | `/conversations`, `/conversations/{id}/messages` | start a chat, send a message |
 | GET | `/conversations/{id}` | transcript with tool calls |
-| POST | `/admin/ingest` | run ingestion (needs `X-Admin-Token`) |
+| POST | `/admin/ingest` | run ingestion, `full` to allow lifecycle transitions (needs `X-Admin-Token`) |
+| POST | `/admin/dedupe` | candidate duplicate pairs, merging only when `dry_run` is false |
+| GET | `/admin/jobs/{id}/duplicates` | the merge history for a job |
+| POST | `/admin/jobs/{id}/merge`, `/admin/jobs/{id}/unmerge` | merge into another job, or undo it |
+| GET | `/admin/runs` | the ingestion run log, including guarded runs |
 | GET | `/health`, `/metrics` | liveness with a database check, counters |
 
 ```bash
@@ -132,7 +161,10 @@ cp .env.example .env          # then set TOKEN_SECRET
 docker compose up -d db       # Postgres 16 with pgvector
 pip install -r requirements-dev.txt
 alembic upgrade head
-python -m scripts.ingest --limit 200
+python -m scripts.ingest --limit 200          # partial: never closes anything
+python -m scripts.ingest --full --limit 500   # the whole catalogue: may close
+python -m scripts.dedupe --report             # duplicate pairs, merge nothing
+python -m scripts.dedupe --apply              # merge the confident ones
 uvicorn app.main:app --reload
 ```
 
@@ -144,6 +176,7 @@ Without Docker, point `DATABASE_URL` at any Postgres 14+ with the `vector` exten
 | --- | --- | --- |
 | `DATABASE_URL` | local Postgres | must have pgvector |
 | `TOKEN_SECRET` | `dev-secret-change-me` | signs bearer tokens |
+| Postgres extensions | `vector`, `pg_trgm` | created by the migration; the Docker image and a stock Postgres both ship both |
 | `EMBEDDING_PROVIDER` | `local` | `local`, `hash` or `openai` |
 | `EMBEDDING_MODEL` | `BAAI/bge-small-en-v1.5` | downloaded on first use, about 90 MB |
 | `LLM_PROVIDER` | `stub` | `stub` or `openai` |
@@ -165,7 +198,9 @@ The suite runs against a real Postgres, because the interesting parts are the ge
 
 ## Known limits and next steps
 
-- One source. A second feed (an ATS API, a Greenhouse board) is the next ingestion job, and the normaliser is already separated from the fetch.
+- One source. A second feed (an ATS API, a Greenhouse board) is the next ingestion job, and the normaliser is already separated from the fetch. Cross-source dedupe is built and tested but has no real cross-source pairs to work on until that lands.
+- The labelled dedupe sample is 30 synthetic pairs, 20 fit and 10 holdout. Real calibration wants a few hundred hand-judged pairs from the second source, which is the next milestone.
+- The score is computed in Python over the blocked pair list rather than in one SQL statement. The block is what keeps that affordable; if a company ever carries thousands of postings, the scoring moves into SQL next.
 - Ranking weights are hand-set. The next honest step is a small labelled set of saved and dismissed jobs and a learned re-ranker, not more weights.
 - No evaluation harness for the agent yet. `tests/` covers behaviour, not answer quality.
 - No pagination, no saved-search alerts, no notifications.

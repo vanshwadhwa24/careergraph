@@ -26,7 +26,8 @@ from app.security import hash_password
 from app.services.embeddings import HashingEmbedder
 
 TRUNCATE = (
-    "TRUNCATE users, profiles, jobs, conversations, messages, preferences, saved_jobs, dismissed_jobs CASCADE"
+    "TRUNCATE users, profiles, jobs, job_duplicates, ingestion_runs, conversations, messages, "
+    "preferences, saved_jobs, dismissed_jobs CASCADE"
 )
 
 
@@ -54,6 +55,7 @@ def database_url() -> str:
         connection.execute(text("DROP SCHEMA public CASCADE"))
         connection.execute(text("CREATE SCHEMA public"))
         connection.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+        connection.execute(text("CREATE EXTENSION IF NOT EXISTS pg_trgm"))
     engine.dispose()
 
     command.upgrade(Config("alembic.ini"), "head")
@@ -110,7 +112,7 @@ def auth_headers(client, user) -> dict[str, str]:
 
 def _make_job(embedder, **overrides) -> Job:
     defaults = dict(
-        source="test",
+        source=overrides.get("source", "test"),
         external_id=overrides["external_id"],
         title=overrides["title"],
         company=overrides["company"],
@@ -124,9 +126,9 @@ def _make_job(embedder, **overrides) -> Job:
         description=overrides.get("description", ""),
         tags=overrides.get("tags", []),
         tags_text=" ".join(overrides.get("tags", [])),
-        url=overrides.get("url", "https://example.com/job"),
+        url=overrides.get("url", f"https://example.com/{overrides['external_id']}"),
         posted_at=overrides.get("posted_at", datetime.now(timezone.utc) - timedelta(days=2)),
-        content_hash=overrides["external_id"],
+        content_hash=overrides.get("content_hash", overrides["external_id"]),
     )
     text_for_embedding = " ".join(
         [defaults["title"], defaults["company"], defaults["category"], " ".join(defaults["tags"]), defaults["description"]]
@@ -134,6 +136,20 @@ def _make_job(embedder, **overrides) -> Job:
     job = Job(**defaults)
     job.embedding = embedder.embed([text_for_embedding])[0]
     return job
+
+
+@pytest.fixture()
+def make_job(session, embedder):
+    """Create one job and return it, with overrides for the fields a test cares about."""
+
+    def factory(**overrides):
+        job = _make_job(embedder, **overrides)
+        session.add(job)
+        session.commit()
+        session.refresh(job)
+        return job
+
+    return factory
 
 
 @pytest.fixture()

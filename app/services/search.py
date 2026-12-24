@@ -30,14 +30,30 @@ class SearchOutcome:
     dismissed_ids: set[uuid.UUID] = field(default_factory=set)
 
 
+def _with_merged_targets(session: Session, ids: set[uuid.UUID]) -> set[uuid.UUID]:
+    """Add the jobs that these ids were merged into.
+
+    A merge must not resurrect a job the user already dismissed, and a saved
+    job must keep showing up after its duplicate became the canonical row.
+    """
+    if not ids:
+        return set()
+    targets = session.scalars(
+        select(Job.merged_into_id).where(Job.id.in_(ids), Job.merged_into_id.isnot(None))
+    ).all()
+    return set(ids) | {target for target in targets if target is not None}
+
+
 def dismissed_job_ids(session: Session, user: User) -> set[uuid.UUID]:
-    return set(
+    ids = set(
         session.scalars(select(DismissedJob.job_id).where(DismissedJob.user_id == user.id)).all()
     )
+    return _with_merged_targets(session, ids)
 
 
 def saved_job_ids(session: Session, user: User) -> set[uuid.UUID]:
-    return set(session.scalars(select(SavedJob.job_id).where(SavedJob.user_id == user.id)).all())
+    ids = set(session.scalars(select(SavedJob.job_id).where(SavedJob.user_id == user.id)).all())
+    return _with_merged_targets(session, ids)
 
 
 def search_jobs(

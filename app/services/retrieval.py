@@ -39,6 +39,9 @@ class RetrievedJob:
 
 
 def _apply_filters(stmt: Select, filters: SearchFilters) -> Select:
+    # A closed job is history and a merged job is a duplicate: neither is a
+    # candidate, whatever the caller asked for.
+    stmt = stmt.where(Job.status == "active", Job.merged_into_id.is_(None))
     if filters.remote is not None:
         stmt = stmt.where(Job.remote.is_(filters.remote))
     if filters.min_salary is not None:

@@ -61,6 +61,7 @@ class JobOut(BaseModel):
     tags: list[str]
     url: str
     posted_at: datetime | None
+    status: str = "active"
 
 
 class FactorOut(BaseModel):
@@ -113,6 +114,9 @@ class DismissJobRequest(BaseModel):
 
 class IngestRequest(BaseModel):
     limit: int = Field(default=100, ge=1, le=500)
+    # A full run is the source's whole catalogue, and only a full run may
+    # close a posting that stopped appearing.
+    full: bool = False
 
 
 class IngestStatsOut(BaseModel):
@@ -141,3 +145,78 @@ class MessageOut(BaseModel):
 
 class ConversationDetail(ConversationOut):
     messages: list[MessageOut] = []
+
+
+class DedupeRequest(BaseModel):
+    dry_run: bool = True
+    title_threshold: float = Field(default=0.62, ge=0.0, le=1.0)
+    apply_threshold: float = Field(default=0.86, ge=0.0, le=1.0)
+    limit: int = Field(default=200, ge=1, le=1000)
+
+
+class DedupeCandidateOut(BaseModel):
+    loser_id: uuid.UUID
+    winner_id: uuid.UUID
+    method: str
+    score: float
+    title_similarity: float
+    description_similarity: float
+    seniority_mismatch: bool
+    reason: str
+    loser_title: str
+    loser_company: str
+    loser_source: str
+    winner_title: str
+    winner_company: str
+    winner_source: str
+
+
+class MergeOut(BaseModel):
+    duplicate_id: uuid.UUID
+    loser_job_id: uuid.UUID
+    winner_job_id: uuid.UUID
+
+
+class MergeRequest(BaseModel):
+    into: uuid.UUID
+    reason: str = ""
+
+
+class DuplicateOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    loser_job_id: uuid.UUID
+    winner_job_id: uuid.UUID
+    method: str
+    score: float
+    reason: str
+    actor: str
+    created_at: datetime
+    reverted_at: datetime | None = None
+
+
+class DedupeReport(BaseModel):
+    dry_run: bool
+    candidates: list[DedupeCandidateOut]
+    applied: list[MergeOut]
+    corpus: dict
+
+
+class RunOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    source: str
+    full: bool
+    status: str
+    fetched: int
+    inserted: int
+    updated: int
+    skipped: int
+    staled: int
+    closed: int
+    reopened: int
+    baseline: int | None = None
+    started_at: datetime
+    finished_at: datetime | None = None
