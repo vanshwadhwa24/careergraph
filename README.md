@@ -7,7 +7,7 @@ Job discovery and recommendation for people who would rather describe what they 
 ## What it does
 
 - Stores job postings in Postgres with both a full-text index and a vector index.
-- Ingests postings from Remotive's public JSON API, idempotently.
+- Ingests postings from two public feeds, Remotive and Jobicy, idempotently, through one adapter registry. Jobicy's feed is used under its public API terms, which ask for clear attribution: postings carry their Jobicy URL and are labelled `source=jobicy`.
 - Answers `GET /jobs/search?q=...` with ranked results, and every result carries the factors that produced its score plus the gaps it found (missing skills, salary below your floor, role more senior than your target, location).
 - Saves, unsaves and dismisses jobs per user. Dismissed jobs drop out of later searches.
 - Merges the same posting arriving from two feeds, reversibly, and closes a job that stopped appearing instead of deleting it.
@@ -177,6 +177,7 @@ Without Docker, point `DATABASE_URL` at any Postgres 14+ with the `vector` exten
 | `DATABASE_URL` | local Postgres | must have pgvector |
 | `TOKEN_SECRET` | `dev-secret-change-me` | signs bearer tokens |
 | Postgres extensions | `vector`, `pg_trgm` | created by the migration; the Docker image and a stock Postgres both ship both |
+| `JOBICY_BASE_URL` | Jobicy's public feed | the second source; `--source jobicy` |
 | `EMBEDDING_PROVIDER` | `local` | `local`, `hash` or `openai` |
 | `EMBEDDING_MODEL` | `BAAI/bge-small-en-v1.5` | downloaded on first use, about 90 MB |
 | `LLM_PROVIDER` | `stub` | `stub` or `openai` |
@@ -198,7 +199,7 @@ The suite runs against a real Postgres, because the interesting parts are the ge
 
 ## Known limits and next steps
 
-- One source. A second feed (an ATS API, a Greenhouse board) is the next ingestion job, and the normaliser is already separated from the fetch. Cross-source dedupe is built and tested but has no real cross-source pairs to work on until that lands.
+- Two sources, both aggregators of remote roles. On a live corpus of 62 postings (12 Remotive, 50 Jobicy) the duplicate report found no cross-source pairs at all, which is the honest state of the number: aggregators syndicate from different employers, so overlap needs a much larger corpus or an employer's own ATS board.
 - The labelled dedupe sample is 30 synthetic pairs, 20 fit and 10 holdout. Real calibration wants a few hundred hand-judged pairs from the second source, which is the next milestone.
 - The score is computed in Python over the blocked pair list rather than in one SQL statement. The block is what keeps that affordable; if a company ever carries thousands of postings, the scoring moves into SQL next.
 - Ranking weights are hand-set. The next honest step is a small labelled set of saved and dismissed jobs and a learned re-ranker, not more weights.

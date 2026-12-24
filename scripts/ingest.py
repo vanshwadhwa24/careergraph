@@ -16,6 +16,7 @@ logger = logging.getLogger("careergraph.ingest")
 def main() -> None:
     parser = argparse.ArgumentParser(description="Ingest remote job postings from Remotive.")
     parser.add_argument("--limit", type=int, default=100, help="How many postings to request (max 500).")
+    parser.add_argument("--source", default="remotive", help="Feed to ingest: remotive or jobicy.")
     parser.add_argument(
         "--full",
         action="store_true",
@@ -25,13 +26,15 @@ def main() -> None:
 
     configure_logging()
     with session_scope() as session:
-        stats = run_ingest(session, get_embedder(), limit=args.limit, full=args.full)
+        stats = run_ingest(
+            session, get_embedder(), limit=args.limit, source=args.source, full=args.full
+        )
     logger.info(
         "ingest finished",
         extra={"fetched": stats.fetched, "inserted": stats.inserted, "updated": stats.updated, "skipped": stats.skipped},
     )
     print(
-        f"fetched={stats.fetched} inserted={stats.inserted} updated={stats.updated} "
+        f"source={args.source} fetched={stats.fetched} inserted={stats.inserted} updated={stats.updated} "
         f"skipped={stats.skipped} reopened={stats.reopened}"
     )
     if stats.lifecycle is not None:

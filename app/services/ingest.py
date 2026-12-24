@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import re
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
@@ -22,6 +23,8 @@ from ..config import get_settings
 from ..models import IngestionRun, Job
 from .embeddings import Embedder
 from .lifecycle import LifecycleOutcome, apply_lifecycle
+
+JOBICY_BASE_URL = "https://jobicy.com/api/v2/remote-jobs"
 
 CURRENCY_SYMBOLS = {"$": "USD", "₹": "INR", "€": "EUR", "£": "GBP", "¥": "JPY"}
 CURRENCY_CODES = ("USD", "INR", "EUR", "GBP", "CAD", "AUD", "SGD", "JPY")
@@ -184,6 +187,92 @@ def normalize_remotive(raw: dict) -> NormalizedJob:
     )
 
 
+def _list_value(value) -> list[str]:
+    """Jobicy publishes the same field as a list or as "['Full-Time']"."""
+    if not value:
+        return []
+    if isinstance(value, list):
+        return [str(item).strip() for item in value if str(item).strip()]
+    cleaned = str(value).strip()
+    if cleaned.startswith("[") and cleaned.endswith("]"):
+        cleaned = cleaned[1:-1]
+    return [item.strip().strip("'\"") for item in cleaned.split(",") if item.strip().strip("'\"")]
+
+
+def normalize_jobicy(raw: dict) -> NormalizedJob:
+    """Map a Jobicy posting onto the canonical fields.
+
+    Jobicy only lists remote roles, so `remote` is always true and the geo
+    string is where the employer will hire, which is the location filter's job.
+    """
+    tags = _list_value(raw.get("jobIndustry")) + _list_value(raw.get("jobType"))
+    description = (raw.get("jobDescription") or "").strip()
+    period = (raw.get("salaryPeriod") or "").strip().lower()
+    salary_min: int | None = None
+    salary_max: int | None = None
+    currency = (raw.get("salaryCurrency") or "").strip()
+
+    def _amount(value) -> int | None:
+        try:
+            number = int(float(value))
+        except (TypeError, ValueError):
+            return None
+        return number if number >= 1000 else None
+
+    # Only annual figures are comparable with a salary floor, the same rule the
+    # Remotive normaliser applies to hourly and monthly postings.
+    if period in {"yearly", "annual", "annually", ""}:
+        salary_min = _amount(raw.get("salaryMin"))
+        salary_max = _amount(raw.get("salaryMax"))
+
+    content_hash = hashlib.sha256(
+        "|".join(
+            [
+                str(raw.get("jobTitle") or ""),
+                str(raw.get("companyName") or ""),
+                description,
+                str(raw.get("salaryMin") or ""),
+                str(raw.get("salaryMax") or ""),
+            ]
+        ).encode()
+    ).hexdigest()
+
+    return NormalizedJob(
+        source="jobicy",
+        external_id=str(raw.get("id")),
+        title=(raw.get("jobTitle") or "").strip()[:300],
+        company=(raw.get("companyName") or "").strip()[:200],
+        location=(raw.get("jobGeo") or "").strip()[:200],
+        remote=True,
+        employment_type=(", ".join(_list_value(raw.get("jobType"))) or "").lower()[:64],
+        category=(", ".join(_list_value(raw.get("jobIndustry"))))[:120],
+        salary_min=salary_min,
+        salary_max=salary_max,
+        salary_currency=currency,
+        description=description,
+        tags=tags,
+        url=(raw.get("url") or "").strip(),
+        posted_at=_parse_date(raw.get("pubDate")),
+        content_hash=content_hash,
+    )
+
+
+def fetch_jobicy(limit: int = 50, base_url: str | None = None, client: httpx.Client | None = None) -> list[dict]:
+    """Jobicy's public JSON feed. It pages by `count` only, capped at 50."""
+    settings = get_settings()
+    url = base_url or settings.jobicy_base_url
+    owns_client = client is None
+    client = client or httpx.Client(timeout=30.0)
+    try:
+        response = client.get(url, params={"count": max(1, min(limit, 50))})
+        response.raise_for_status()
+        payload = response.json()
+    finally:
+        if owns_client:
+            client.close()
+    return payload.get("jobs", [])
+
+
 def fetch_remotive(limit: int = 100, base_url: str | None = None, client: httpx.Client | None = None) -> list[dict]:
     settings = get_settings()
     url = base_url or settings.remotive_base_url
@@ -297,6 +386,7 @@ def run_ingest(
     limit: int = 100,
     client: httpx.Client | None = None,
     *,
+    source: str = "remotive",
     full: bool = False,
     now: datetime | None = None,
 ) -> IngestStats:
@@ -306,13 +396,20 @@ def run_ingest(
     only case where a missing posting is evidence that it closed.
     """
     now = now or datetime.now(timezone.utc)
-    run = IngestionRun(source="remotive", full=full, started_at=now)
+    if source not in SOURCES:
+        raise ValueError(f"unknown source {source!r}; known: {sorted(SOURCES)}")
+    feed = SOURCES[source]
+    run = IngestionRun(source=source, full=full, started_at=now)
     session.add(run)
     session.flush()
 
     try:
-        raw_jobs = fetch_remotive(limit=limit, client=client)
-        normalized = [normalize_remotive(raw) for raw in raw_jobs if raw.get("id") is not None]
+        raw_jobs = feed.fetch(limit=limit, client=client)
+        normalized = [
+            job
+            for job in (feed.normalize(raw) for raw in raw_jobs if raw.get("id") is not None)
+            if job is not None
+        ]
         stats = upsert_jobs(session, normalized, embedder, now=now)
     except Exception as exc:
         run.status = "failed"
@@ -329,7 +426,7 @@ def run_ingest(
 
     outcome = apply_lifecycle(
         session,
-        "remotive",
+        source,
         {job.external_id for job in normalized},
         now=now,
         full=full,
@@ -341,3 +438,18 @@ def run_ingest(
     stats.run_id = run.id
     stats.lifecycle = outcome
     return stats
+
+
+@dataclass(frozen=True)
+class Source:
+    """One job feed: how to fetch it and how to map it onto the canonical row."""
+
+    name: str
+    fetch: Callable[..., list[dict]]
+    normalize: Callable[[dict], NormalizedJob | None]
+
+
+SOURCES: dict[str, Source] = {
+    "remotive": Source("remotive", fetch_remotive, normalize_remotive),
+    "jobicy": Source("jobicy", fetch_jobicy, normalize_jobicy),
+}

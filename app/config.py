@@ -35,6 +35,7 @@ class Settings(BaseSettings):
 
     # Ingestion
     remotive_base_url: str = "https://remotive.com/api/remote-jobs"
+    jobicy_base_url: str = "https://jobicy.com/api/v2/remote-jobs"
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
