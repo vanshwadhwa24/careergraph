@@ -117,6 +117,7 @@ def _make_job(embedder, **overrides) -> Job:
         title=overrides["title"],
         company=overrides["company"],
         location=overrides.get("location", "Worldwide"),
+        locations=overrides.get("locations", [overrides.get("location", "Worldwide")]),
         remote=overrides.get("remote", True),
         employment_type=overrides.get("employment_type", "full_time"),
         category=overrides.get("category", "Software Development"),

@@ -327,7 +327,17 @@ def find_candidates(
 
 # Fields a merge may copy from the loser into the winner, and therefore the
 # fields unmerge has to put back.
-ENRICHED_FIELDS = ("description", "salary_min", "salary_max", "salary_currency", "tags", "tags_text", "location", "posted_at")
+ENRICHED_FIELDS = (
+    "description",
+    "salary_min",
+    "salary_max",
+    "salary_currency",
+    "tags",
+    "tags_text",
+    "location",
+    "locations",
+    "posted_at",
+)
 
 
 def _snapshot(job: Job) -> dict:
@@ -384,6 +394,11 @@ def merge_jobs(
             winner.tags_text = " ".join(merged_tags)
     if not winner.location and loser.location:
         winner.location = loser.location
+    # Locations are a union, never a choice: dropping the territories the loser
+    # carried would hide a posting a user can actually apply to.
+    merged_locations = list(dict.fromkeys([*(winner.locations or []), *(loser.locations or [])]))
+    if merged_locations != list(winner.locations or []):
+        winner.locations = merged_locations
     if winner.posted_at is None and loser.posted_at is not None:
         winner.posted_at = loser.posted_at
 

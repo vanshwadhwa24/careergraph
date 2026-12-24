@@ -50,6 +50,7 @@ class NormalizedJob:
     url: str
     posted_at: datetime | None
     content_hash: str
+    locations: list[str] = field(default_factory=list)
 
     def embedding_text(self) -> str:
         return " ".join(
@@ -173,6 +174,7 @@ def normalize_remotive(raw: dict) -> NormalizedJob:
         title=(raw.get("title") or "").strip()[:300],
         company=(raw.get("company_name") or "").strip()[:200],
         location=location[:200],
+        locations=[location[:200]] if location else [],
         remote=remote,
         employment_type=job_type[:64],
         category=(raw.get("category") or "").strip()[:120],
@@ -243,6 +245,7 @@ def normalize_jobicy(raw: dict) -> NormalizedJob:
         title=(raw.get("jobTitle") or "").strip()[:300],
         company=(raw.get("companyName") or "").strip()[:200],
         location=(raw.get("jobGeo") or "").strip()[:200],
+        locations=[(raw.get("jobGeo") or "").strip()[:200]] if (raw.get("jobGeo") or "").strip() else [],
         remote=True,
         employment_type=(", ".join(_list_value(raw.get("jobType"))) or "").lower()[:64],
         category=(", ".join(_list_value(raw.get("jobIndustry"))))[:120],
@@ -327,6 +330,7 @@ def upsert_jobs(
                     title=normalized.title,
                     company=normalized.company,
                     location=normalized.location,
+                    locations=normalized.locations or ([normalized.location] if normalized.location else []),
                     remote=normalized.remote,
                     employment_type=normalized.employment_type,
                     category=normalized.category,
@@ -361,6 +365,7 @@ def upsert_jobs(
         row.title = normalized.title
         row.company = normalized.company
         row.location = normalized.location
+        row.locations = normalized.locations or ([normalized.location] if normalized.location else [])
         row.remote = normalized.remote
         row.employment_type = normalized.employment_type
         row.category = normalized.category

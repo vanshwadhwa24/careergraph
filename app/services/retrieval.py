@@ -47,7 +47,13 @@ def _apply_filters(stmt: Select, filters: SearchFilters) -> Select:
     if filters.min_salary is not None:
         stmt = stmt.where(or_(Job.salary_max >= filters.min_salary, Job.salary_max.is_(None)))
     if filters.location:
-        stmt = stmt.where(func.lower(Job.location).contains(filters.location.lower()))
+        wanted = filters.location.lower()
+        stmt = stmt.where(
+            or_(
+                func.lower(Job.location).contains(wanted),
+                func.lower(func.array_to_string(Job.locations, " ")).contains(wanted),
+            )
+        )
     if filters.employment_type:
         stmt = stmt.where(func.lower(Job.employment_type).contains(filters.employment_type.lower()))
     if filters.posted_within_days is not None:

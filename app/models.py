@@ -26,7 +26,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR, UUID
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, TSVECTOR, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from .config import get_settings
@@ -100,7 +100,13 @@ class Job(Base):
     external_id: Mapped[str] = mapped_column(String(128), nullable=False)
     title: Mapped[str] = mapped_column(String(300), nullable=False)
     company: Mapped[str] = mapped_column(String(200), default="")
+    # The display location, and every place the posting accepts. One
+    # requisition can be open in several territories, and a merge must not
+    # drop the ones the winner did not carry.
     location: Mapped[str] = mapped_column(String(200), default="")
+    locations: Mapped[list[str]] = mapped_column(
+        ARRAY(String(200)), default=list, server_default="{}", nullable=False
+    )
     remote: Mapped[bool] = mapped_column(Boolean, default=False)
     employment_type: Mapped[str] = mapped_column(String(64), default="")
     category: Mapped[str] = mapped_column(String(120), default="")

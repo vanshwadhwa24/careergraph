@@ -279,6 +279,64 @@ def test_merge_refuses_self_and_double_merges(session, make_job):
         merge_jobs(session, loser=third, winner=first, method="manual", score=1.0, actor="test")
 
 
+def test_a_merge_never_drops_a_location(session, make_job):
+    """One employer, one requisition, nine territories: the merge keeps all nine."""
+    winner = make_job(
+        source="jobicy",
+        external_id="loc-1",
+        title="Staff Nurse Practitioner",
+        company="Acme Health",
+        description="Remote telehealth role.",
+        location="Guam",
+        locations=["Guam"],
+    )
+    loser = make_job(
+        source="jobicy",
+        external_id="loc-2",
+        title="Staff Nurse Practitioner",
+        company="Acme Health",
+        description="Remote telehealth role.",
+        location="Wyoming",
+        locations=["Wyoming"],
+    )
+    before_loser = snapshot(loser)
+
+    duplicate = merge_jobs(session, loser=loser, winner=winner, method="trigram", score=0.9, actor="test")
+    session.commit()
+    session.refresh(winner)
+
+    assert winner.locations == ["Guam", "Wyoming"]
+    # The display location stays the winner's own; nothing is rewritten to a
+    # joined string.
+    assert winner.location == "Guam"
+
+    unmerge(session, duplicate)
+    session.commit()
+    session.refresh(winner)
+    session.refresh(loser)
+    assert winner.locations == ["Guam"]
+    assert snapshot(loser) == before_loser
+
+
+def test_a_location_filter_matches_any_of_a_postings_locations(session, user, make_job, embedder):
+    make_job(
+        source="jobicy",
+        external_id="multi-1",
+        title="Backend Engineer",
+        company="Acme",
+        description="Build services in Python.",
+        location="Guam",
+        locations=["Guam", "Wyoming"],
+    )
+    from app.services.retrieval import SearchFilters
+    from app.services.search import search_jobs
+
+    outcome = search_jobs(
+        session, user, embedder, "backend engineer", filters=SearchFilters(location="Wyoming"), limit=5
+    )
+    assert [result.job.title for result in outcome.results] == ["Backend Engineer"]
+
+
 def test_saved_and_dismissed_follow_the_merge(session, user, make_job):
     loser = make_job(source="a", external_id="s1", title="Engineer", company="Acme", description="x")
     winner = make_job(source="b", external_id="s2", title="Engineer", company="Acme", description="y")

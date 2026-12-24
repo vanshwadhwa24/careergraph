@@ -52,6 +52,7 @@ class JobOut(BaseModel):
     title: str
     company: str
     location: str
+    locations: list[str] = []
     remote: bool
     employment_type: str
     category: str

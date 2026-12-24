@@ -17,6 +17,7 @@ from app.db import session_scope
 from app.observability import configure_logging
 from app.services.dedupe import (
     DEFAULT_APPLY_THRESHOLD,
+    DuplicateError,
     DEFAULT_TITLE_THRESHOLD,
     calibration_report,
     duplicate_rate,
@@ -62,7 +63,7 @@ def main() -> None:
             session, title_threshold=args.title_threshold, limit=args.limit
         )
         print(f"{len(candidates)} candidate pairs")
-        applied = 0
+
         for candidate in candidates:
             verdict = "merge" if (
                 not candidate.seniority_mismatch and candidate.score >= args.apply_threshold
@@ -72,17 +73,37 @@ def main() -> None:
                 f"{candidate.loser.title!r} [{candidate.loser.source}] -> "
                 f"{candidate.winner.title!r} [{candidate.winner.source}]  {candidate.reason}"
             )
-            if args.apply and verdict == "merge":
-                merge_jobs(
-                    session,
-                    loser=candidate.loser,
-                    winner=candidate.winner,
-                    method=candidate.method,
-                    score=candidate.score,
-                    actor="scripts.dedupe",
-                    reason=candidate.reason,
-                )
-                applied += 1
+
+        applied = 0
+        if args.apply:
+            # A group of variants ("the same role, one row per state") has a
+            # pair for every combination, and a pair is only mergeable while
+            # both rows are unmerged. One pass leaves a chain; repeat until the
+            # group has collapsed onto its richest row.
+            for _ in range(5):
+                pass_merges = 0
+                for candidate in find_candidates(
+                    session, title_threshold=args.title_threshold, limit=args.limit
+                ):
+                    if candidate.seniority_mismatch or candidate.score < args.apply_threshold:
+                        continue
+                    try:
+                        merge_jobs(
+                            session,
+                            loser=candidate.loser,
+                            winner=candidate.winner,
+                            method=candidate.method,
+                            score=candidate.score,
+                            actor="scripts.dedupe",
+                            reason=candidate.reason,
+                        )
+                    except DuplicateError:
+                        continue
+                    pass_merges += 1
+                applied += pass_merges
+                if pass_merges == 0:
+                    break
+
         print(f"applied {applied} merges" if args.apply else "dry run: nothing merged")
 
 
