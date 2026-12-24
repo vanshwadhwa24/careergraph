@@ -13,6 +13,10 @@ services:
           property: connectionString
       - key: TOKEN_SECRET
         generateValue: true
+      # Needed to seed the corpus through POST /admin/ingest; read it from the
+      # dashboard's environment tab once the service exists.
+      - key: ADMIN_TOKEN
+        generateValue: true
       - key: EMBEDDING_PROVIDER
         value: hash
       - key: LLM_PROVIDER
