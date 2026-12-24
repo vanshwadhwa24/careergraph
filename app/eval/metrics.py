@@ -63,3 +63,32 @@ def overlap_at_k(left: Sequence[Any], right: Sequence[Any], k: int) -> float:
     if not left_set and not right_set:
         return 1.0
     return round(len(left_set & right_set) / len(left_set | right_set), 4)
+
+
+def paired_bootstrap(
+    left: Sequence[float], right: Sequence[float], *, iterations: int = 1000, seed: int = 7
+) -> tuple[float, float, float]:
+    """Mean difference and a 95% interval, resampling queries.
+
+    Queries are the unit that varies, not results inside a query, so the
+    resample is over queries and both configurations are scored on the same
+    draw. A difference whose interval crosses zero is not a difference.
+    """
+    if len(left) != len(right) or not left:
+        raise ValueError("paired samples must be the same non-empty length")
+    import random
+
+    rng = random.Random(seed)
+    size = len(left)
+    deltas = []
+    for _ in range(iterations):
+        total = 0.0
+        for _ in range(size):
+            index = rng.randrange(size)
+            total += left[index] - right[index]
+        deltas.append(total / size)
+    deltas.sort()
+    low = deltas[int(0.025 * iterations)]
+    high = deltas[max(0, int(0.975 * iterations) - 1)]
+    observed = sum(a - b for a, b in zip(left, right)) / size
+    return round(observed, 4), round(low, 4), round(high, 4)

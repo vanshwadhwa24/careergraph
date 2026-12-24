@@ -138,26 +138,33 @@ The case the guard is built for is a source that genuinely drops half its catalo
 `app/eval/` holds the metrics, the judged set and the harness that compares four configurations on the same corpus, filters and candidate limit.
 
 ```
+30 judged queries, candidate limit 50, scored against a sample candidate profile
 config            Recall@50   NDCG@10    P@10     MRR
 keyword               0.672     0.846   0.143   0.967
 vector                0.993     0.675   0.180   0.752
 hybrid_rrf            0.993     0.878   0.193   0.967
-hybrid_ranked         0.993     0.878   0.193   0.967
+hybrid_ranked         0.993     0.810   0.157   0.919
+
+NDCG@10 against the keyword arm, paired bootstrap over queries (1000 resamples):
+keyword             0.846      +0.000
+vector              0.675      -0.171   [-0.291, -0.036]
+hybrid_rrf          0.878      +0.032   [-0.018, +0.085]
+hybrid_ranked       0.810      -0.036   [-0.094, +0.008]
+
 keyword/vector top-20 overlap: 0.1467
+judged relevant postings per query: mean 2.27, median 2, max 5
 ```
 
-30 queries, judged by hand from titles against the 54 live postings after dedupe, candidate limit 50. What it says:
+What the numbers say, including the one that does not flatter the project:
 
-- The two arms disagree enough to be worth fusing: their top-20 lists overlap by 0.15. The blueprint's test for RRF being decoration fails here, so fusing earns its place.
-- Fusion is the best ordering: NDCG@10 0.878 against 0.846 for keyword and 0.675 for vector.
-- Vector search has the best recall (0.993 against 0.672) and the worst ordering (MRR 0.752 against 0.967). It finds almost everything and puts the right posting lower. That is the case for fusing rather than replacing one arm with the other, in one line.
-- `hybrid_ranked` is identical to `hybrid_rrf` because the harness runs with no signed-in profile, so the explainable scorer has nothing to personalise on. That is a limitation of this run, not a result about the scorer, and it is the first thing to fix when there is a profile to score against.
+- Fusing earns its place. The two arms' top-20 lists overlap by 0.15, so the blueprint's test for RRF being decoration fails here, and the fused ranking is the best ordering at NDCG@10 0.878.
+- Vector search finds almost everything (Recall@50 0.993 against 0.672) and orders it worse (MRR 0.752 against 0.967). That is the case for fusing rather than picking an arm, in one line.
+- **The explainable scorer does not beat RRF on this data.** With a profile to score against it reaches NDCG@10 0.810 against 0.878 for plain RRF, and the paired interval against keyword is [-0.094, +0.008], which crosses zero. On 30 queries over 54 postings the honest statement is that the scorer's weights are unvalidated and currently cost ordering; it is not a win and the README does not claim one. What would change it: more postings per query so recency and salary features have something to separate, weights fitted on a fit split and reported on a holdout, and a corpus large enough that P@10 is not capped at two or three judged-relevant postings.
+- The intervals are wide because 30 queries is 30 queries. A wide interval is the result at this size, not a reason to add queries until one narrows.
 
-Metrics are unit-tested against hand-computed examples (`tests/test_eval.py`), the loader reads one JSON object per line so a judged set is a file a reviewer can read and edit, and `python -m scripts.eval --template queries.txt` writes a blank judging sheet from the live corpus.
+**The evaluation is frozen, not recomputed from whatever the database holds.** `app/eval/frozen_snapshot.json` carries the corpus rows the judgments reference, the judged queries with their grades, and the ranked ids every configuration produced. `python -m scripts.eval --frozen app/eval/frozen_snapshot.json` prints the table above with no database at all, and a test asserts the committed snapshot still replays to these numbers and that every judged id resolves to a row in the same file. That is the point: judgments keyed to live ids would die silently the next time ingest replaced a row. A frozen snapshot also makes the next step a widening rather than a rebuild — the M9 holdout is this file with more queries and a sealed split.
 
-One caveat on the metric itself: with 54 postings in the corpus, Recall@50 is nearly saturated by construction, so 0.993 is close to a participation award. On this corpus NDCG@10 and P@10 are the metrics that discriminate; Recall@50 becomes meaningful when the corpus is large enough that K is a real cut.
-
-Known limits: 30 queries judged by one person with no agreement check (the blueprint's kappa step is not done), and the judgments are tied to job ids from a corpus snapshot rather than a frozen fixture, so re-ingesting invalidates them. A frozen snapshot corpus, intervals, and a double-annotated subset are M9's work.
+P@10 is 0.14 to 0.19 because a query here has a mean of 2.27 judged-relevant postings (median 2, max 5), so ten results cannot be right more than about a fifth of the time. Read it against that ceiling, not against 1.0.
 
 ## The agent
 

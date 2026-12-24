@@ -62,3 +62,37 @@ def test_the_harness_runs_every_config_on_the_seeded_corpus(session, seeded_jobs
         assert 0.0 <= result.ndcg_at_10 <= 1.0
     # The posting the query was written for is found by every configuration.
     assert all(result.recall_at_50 == 1.0 for result in results)
+
+
+def test_the_frozen_snapshot_replays_without_a_database():
+    """The ground truth survives ingest: the committed snapshot replays its table."""
+    import pathlib
+
+    from app.eval.frozen import judged_stats, judged_from_snapshot, load_snapshot, metrics_from_snapshot
+
+    snapshot = load_snapshot(pathlib.Path(__file__).parent.parent / "app/eval/frozen_snapshot.json")
+    rows = {row["config"]: row for row in metrics_from_snapshot(snapshot)}
+
+    assert len(snapshot["corpus"]) >= 50
+    assert len(snapshot["queries"]) == 30
+    assert rows["keyword"]["recall_at_50"] == pytest.approx(0.672, abs=0.001)
+    assert rows["hybrid_rrf"]["ndcg_at_10"] == pytest.approx(0.878, abs=0.001)
+    # Every judged job id resolves to a corpus row in the same file.
+    corpus_ids = {row["id"] for row in snapshot["corpus"]}
+    for item in judged_from_snapshot(snapshot):
+        assert {str(job_id) for job_id in item.relevant} <= corpus_ids
+    stats = judged_stats(judged_from_snapshot(snapshot))
+    assert stats["mean"] > 1.0 and stats["max"] >= 3
+
+
+def test_judged_stats_reports_the_ceiling_precision_worked_against():
+    from app.eval.frozen import judged_stats
+
+    judged = [
+        JudgedQuery(query_id="a", query="x", grades={"1": 2, "2": 1}),
+        JudgedQuery(query_id="b", query="y", grades={"3": 3}),
+    ]
+    stats = judged_stats(judged)
+    assert stats["mean"] == 1.5
+    assert stats["median"] == 1.5
+    assert stats["max"] == 2

@@ -23,7 +23,7 @@ from ..services.ranking import score_job
 from ..services.retrieval import HybridRetriever, SearchFilters
 from ..services.search import get_or_create_profile
 from .judged import JudgedQuery
-from .metrics import mrr, ndcg_at_k, overlap_at_k, precision_at_k, recall_at_k
+from .metrics import mrr, ndcg_at_k, overlap_at_k, paired_bootstrap, precision_at_k, recall_at_k
 
 CONFIGS = ("keyword", "vector", "hybrid_rrf", "hybrid_ranked")
 
@@ -38,7 +38,15 @@ class ConfigResult:
     queries: int
 
 
-def ranked_ids(session: Session, embedder: Embedder, query: str, config: str, limit: int = 50, user: User | None = None) -> list:
+def ranked_ids(
+    session: Session,
+    embedder: Embedder,
+    query: str,
+    config: str,
+    limit: int = 50,
+    user: User | None = None,
+    profile=None,
+) -> list:
     retriever = HybridRetriever(session, embedder, candidates=max(limit, 50))
     filters = SearchFilters()
     if config == "keyword":
@@ -50,7 +58,8 @@ def ranked_ids(session: Session, embedder: Embedder, query: str, config: str, li
     if config == "hybrid_rrf":
         return [item.job.id for item in retrieved]
 
-    profile = get_or_create_profile(session, user) if user else None
+    if profile is None and user is not None:
+        profile = get_or_create_profile(session, user)
     if profile is None:
         return [item.job.id for item in retrieved]
     scored = [score_job(profile, item) for item in retrieved]
@@ -66,10 +75,11 @@ def evaluate(
     config: str,
     limit: int = 50,
     user: User | None = None,
+    profile=None,
 ) -> ConfigResult:
     recalls, ndcgs, precisions, reciprocal = [], [], [], []
     for item in judged:
-        ranked = ranked_ids(session, embedder, item.query, config, limit=limit, user=user)
+        ranked = ranked_ids(session, embedder, item.query, config, limit=limit, user=user, profile=profile)
         recalls.append(recall_at_k(ranked, item.relevant, 50))
         ndcgs.append(ndcg_at_k(ranked, item.grades, 10))
         precisions.append(precision_at_k(ranked, item.relevant, 10))
@@ -95,11 +105,57 @@ def compare(
     *,
     limit: int = 50,
     user: User | None = None,
+    profile=None,
 ) -> list[ConfigResult]:
     return [
-        evaluate(session, embedder, judged, config=config, limit=limit, user=user)
+        evaluate(session, embedder, judged, config=config, limit=limit, user=user, profile=profile)
         for config in CONFIGS
     ]
+
+
+def per_query_ndcg(
+    session: Session, embedder: Embedder, judged: list[JudgedQuery], *, config: str, limit: int = 50, profile=None
+) -> list[float]:
+    return [
+        ndcg_at_k(
+            ranked_ids(session, embedder, item.query, config, limit=limit, profile=profile),
+            item.grades,
+            10,
+        )
+        for item in judged
+    ]
+
+
+def compare_with_intervals(
+    session: Session,
+    embedder: Embedder,
+    judged: list[JudgedQuery],
+    *,
+    baseline: str = "keyword",
+    limit: int = 50,
+    profile=None,
+    iterations: int = 1000,
+) -> list[dict]:
+    """NDCG@10 per config, and the paired difference against the baseline.
+
+    A win is only a win when the interval excludes zero; the table prints the
+    interval so a reader can see that for themselves.
+    """
+    scores = {
+        config: per_query_ndcg(session, embedder, judged, config=config, limit=limit, profile=profile)
+        for config in CONFIGS
+    }
+    rows = []
+    for config in CONFIGS:
+        mean_score = round(sum(scores[config]) / len(scores[config]), 4) if scores[config] else 0.0
+        if config == baseline:
+            rows.append({"config": config, "ndcg_at_10": mean_score, "delta": 0.0, "ci_low": 0.0, "ci_high": 0.0})
+            continue
+        delta, low, high = paired_bootstrap(scores[config], scores[baseline], iterations=iterations)
+        rows.append(
+            {"config": config, "ndcg_at_10": mean_score, "delta": delta, "ci_low": low, "ci_high": high}
+        )
+    return rows
 
 
 def arm_overlap(
@@ -119,5 +175,39 @@ def arm_overlap(
 
 
 def live_corpus(session: Session, limit: int = 500) -> list[dict]:
-    rows = session.query(Job).filter(Job.merged_into_id.is_(None), Job.status == "active").limit(limit).all()
-    return [{"id": str(job.id), "title": job.title, "company": job.company} for job in rows]
+    rows = (
+        session.query(Job)
+        .filter(Job.merged_into_id.is_(None), Job.status == "active")
+        .order_by(Job.company, Job.title)
+        .limit(limit)
+        .all()
+    )
+    return [
+        {
+            "id": str(job.id),
+            "title": job.title,
+            "company": job.company,
+            "location": job.location,
+            "locations": list(job.locations or []),
+            "source": job.source,
+            "url": job.url,
+            "salary_min": job.salary_min,
+            "salary_max": job.salary_max,
+            "salary_currency": job.salary_currency,
+            "description": (job.description or "")[:4000],
+        }
+        for job in rows
+    ]
+
+
+def rankings_for(
+    session: Session, embedder: Embedder, judged: list[JudgedQuery], *, limit: int = 50, profile=None
+) -> dict[str, dict[str, list[str]]]:
+    """Every configuration's ranked ids, per query, ready to freeze."""
+    rankings: dict[str, dict[str, list[str]]] = {config: {} for config in CONFIGS}
+    for item in judged:
+        for config in CONFIGS:
+            rankings[config][item.query_id] = [
+                str(job_id) for job_id in ranked_ids(session, embedder, item.query, config, limit=limit, profile=profile)
+            ]
+    return rankings
