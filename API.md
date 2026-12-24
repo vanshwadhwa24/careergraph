@@ -324,6 +324,47 @@ curl -s -X POST "localhost:8000/jobs/{job_id}/save" \
   -d '{"note":"worth a look"}'
 ```
 
+## GET /memory
+
+List Memory
+
+Parameters:
+
+- `authorization` (header, optional)
+
+```bash
+curl -s -X GET "localhost:8000/memory" \
+  -H "authorization: Bearer $TOKEN"
+```
+
+## DELETE /memory/{preference_id}
+
+Delete Memory
+
+Parameters:
+
+- `preference_id` (path, required)
+- `authorization` (header, optional)
+
+```bash
+curl -s -X DELETE "localhost:8000/memory/{preference_id}" \
+  -H "authorization: Bearer $TOKEN"
+```
+
+## POST /memory/{preference_id}/confirm
+
+Confirm Memory
+
+Parameters:
+
+- `preference_id` (path, required)
+- `authorization` (header, optional)
+
+```bash
+curl -s -X POST "localhost:8000/memory/{preference_id}/confirm" \
+  -H "authorization: Bearer $TOKEN"
+```
+
 ## GET /metrics
 
 Metrics

@@ -12,7 +12,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from . import __version__
-from .api import admin, auth, conversations, jobs, profiles
+from .api import admin, auth, conversations, jobs, memory, profiles
 from .db import get_session
 from .observability import RequestLoggingMiddleware, configure_logging, render_metrics
 
@@ -80,6 +80,7 @@ def create_app() -> FastAPI:
     app.include_router(profiles.router)
     app.include_router(jobs.router)
     app.include_router(conversations.router)
+    app.include_router(memory.router)
     app.include_router(admin.router)
 
     @app.get("/health", tags=["ops"])

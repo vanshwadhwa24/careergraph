@@ -267,7 +267,8 @@ class JobAgent:
     # --- loop ------------------------------------------------------------
     def run(self, conversation: Conversation, message: str) -> AgentResult:
         self.write_allowed = user_asked_to_write(message)
-        self.session.add(Message(conversation_id=conversation.id, role="user", content=message))
+        user_message = Message(conversation_id=conversation.id, role="user", content=message)
+        self.session.add(user_message)
         self.session.flush()
 
         history = [
@@ -328,6 +329,7 @@ class JobAgent:
         self.session.add(Message(conversation_id=conversation.id, role="assistant", content=reply))
 
         for learned in extract_preferences(self.extractor, message):
+            learned.message_id = user_message.id
             self.preferences.upsert(self.user, learned)
         self.session.flush()
 

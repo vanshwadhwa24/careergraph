@@ -178,6 +178,12 @@ What the numbers say, including the one that does not flatter the project:
 
 P@10 is 0.14 to 0.19 because a query here has a mean of 2.27 judged-relevant postings (median 2, max 5), so ten results cannot be right more than about a fifth of the time. Read it against that ceiling, not against 1.0.
 
+## Memory, with provenance
+
+Preferences the agent learns are rows, not chat history, so they survive the conversation and can be shown to the user. Every row carries the sentence it came from: extraction uses a JSON schema that **requires a quote**, and a preference that arrives without one is dropped rather than stored, because an unquoted fact cannot be told apart from something the model made up.
+
+`GET /memory` lists what the system thinks it knows, with the quote, the message id and whether the user confirmed it. `DELETE /memory/{id}` removes the fact and leaves a tombstone keyed on `(user, kind, key)`, so saying the same thing next week does not quietly recreate what the user deleted. A test asserts exactly that: delete a salary floor, state it again, and nothing comes back.
+
 ## Guardrails on the agent
 
 A posting is text written by a stranger, and the agent that reads it can also change the user's shortlist. Prompt instructions do not survive that, so three checks live in the loop (`app/services/guardrails.py`):
@@ -209,6 +215,9 @@ Preference extraction is a separate structured-output call with a JSON schema, a
 | POST | `/jobs/{id}/events` | record an impression, click, save or dismiss, once per idempotency key |
 | GET | `/jobs/saved` | the shortlist |
 | POST | `/conversations`, `/conversations/{id}/messages` | start a chat, send a message |
+| GET | `/memory` | the facts the agent learned, each with the sentence it came from |
+| POST | `/memory/{id}/confirm` | mark a learned fact as confirmed rather than merely inferred |
+| DELETE | `/memory/{id}` | forget a fact, and refuse to relearn it |
 | GET | `/conversations/{id}` | transcript with tool calls |
 | POST | `/admin/ingest` | run ingestion, `full` to allow lifecycle transitions (needs `X-Admin-Token`) |
 | POST | `/admin/dedupe` | candidate duplicate pairs, merging only when `dry_run` is false |

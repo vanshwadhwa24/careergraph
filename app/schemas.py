@@ -234,3 +234,18 @@ class EventOut(BaseModel):
     kind: str
     duplicate: bool = False
     created_at: datetime | None = None
+
+
+class MemoryOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    kind: str
+    key: str
+    value: dict
+    confidence: float
+    quote: str = ""
+    confirmed: bool = False
+    message_id: uuid.UUID | None = None
+    created_at: datetime | None = None
+    updated_at: datetime | None = None

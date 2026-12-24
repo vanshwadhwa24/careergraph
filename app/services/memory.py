@@ -14,7 +14,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..models import Preference, User
+from ..models import Preference, PreferenceTombstone, User
 from .llm import LLM
 
 PREFERENCE_SCHEMA: dict[str, Any] = {
@@ -32,8 +32,12 @@ PREFERENCE_SCHEMA: dict[str, Any] = {
                     "key": {"type": "string"},
                     "value": {"type": "object"},
                     "confidence": {"type": "number"},
+                    "quote": {
+                        "type": "string",
+                        "description": "The exact words from the user's message that support this fact.",
+                    },
                 },
-                "required": ["kind", "key", "value", "confidence"],
+                "required": ["kind", "key", "value", "confidence", "quote"],
                 "additionalProperties": False,
             },
         }
@@ -46,6 +50,8 @@ EXTRACTION_PROMPT = (
     "Extract durable job-search preferences from the user's message. "
     "Return only preferences the user actually stated or clearly implied. "
     "Use kind=constraint for things to avoid (for example 'no on-site roles'). "
+    "Every preference must carry the exact quote from the user's message that supports it; "
+    "a preference without a quote is not extracted. "
     "If the message contains no durable preference, return an empty list."
 )
 
@@ -56,13 +62,36 @@ class LearnedPreference:
     key: str
     value: dict[str, Any]
     confidence: float
+    quote: str = ""
+    message_id: Any = None
 
 
 class PreferenceStore:
     def __init__(self, session: Session):
         self.session = session
 
-    def upsert(self, user: User, preference: LearnedPreference) -> Preference:
+    def tombstoned(self, user: User, kind: str, key: str) -> bool:
+        return self.session.scalar(
+            select(PreferenceTombstone.id).where(
+                PreferenceTombstone.user_id == user.id,
+                PreferenceTombstone.kind == kind,
+                PreferenceTombstone.key == key,
+            )
+        ) is not None
+
+    def delete(self, user: User, preference: Preference) -> None:
+        """Forget a fact, and remember that it was forgotten."""
+        self.session.add(PreferenceTombstone(user_id=user.id, kind=preference.kind, key=preference.key))
+        self.session.delete(preference)
+        self.session.flush()
+
+    def upsert(self, user: User, preference: LearnedPreference) -> Preference | None:
+        if not (preference.quote or "").strip():
+            # No quote, no memory: an unquoted fact cannot be told apart from
+            # something the model made up.
+            return None
+        if self.tombstoned(user, preference.kind, preference.key):
+            return None
         row = self.session.scalar(
             select(Preference).where(
                 Preference.user_id == user.id,
@@ -78,11 +107,15 @@ class PreferenceStore:
                 value=preference.value,
                 confidence=preference.confidence,
                 source="conversation",
+                quote=preference.quote,
+                message_id=preference.message_id,
             )
             self.session.add(row)
         else:
             row.value = preference.value
             row.confidence = preference.confidence
+            row.quote = preference.quote
+            row.message_id = preference.message_id
         self.session.flush()
         return row
 
@@ -120,6 +153,7 @@ def extract_preferences(llm: LLM, message: str) -> list[LearnedPreference]:
                     key=str(item["key"]),
                     value=dict(item.get("value") or {}),
                     confidence=float(item.get("confidence", 0.5)),
+                    quote=str(item.get("quote") or ""),
                 )
             )
         except (KeyError, TypeError, ValueError):

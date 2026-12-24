@@ -66,8 +66,20 @@ def test_preferences_are_stored_and_returned(session, user, embedder, seeded_job
     llm = StubLLM(script=[LLMResponse(content="Noted, remote only.")])
     extractor = _extractor(
         [
-            {"kind": "location", "key": "remote", "value": {"remote": True}, "confidence": 0.9},
-            {"kind": "constraint", "key": "no_on_site", "value": {"on_site": False}, "confidence": 0.8},
+            {
+                "kind": "location",
+                "key": "remote",
+                "value": {"remote": True},
+                "confidence": 0.9,
+                "quote": "remote only please",
+            },
+            {
+                "kind": "constraint",
+                "key": "no_on_site",
+                "value": {"on_site": False},
+                "confidence": 0.8,
+                "quote": "nothing on-site",
+            },
         ]
     )
     agent = JobAgent(session, user, embedder=embedder, llm=llm, extractor=extractor)
