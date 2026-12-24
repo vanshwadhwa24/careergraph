@@ -155,6 +155,8 @@ keyword/vector top-20 overlap: 0.1467
 
 Metrics are unit-tested against hand-computed examples (`tests/test_eval.py`), the loader reads one JSON object per line so a judged set is a file a reviewer can read and edit, and `python -m scripts.eval --template queries.txt` writes a blank judging sheet from the live corpus.
 
+One caveat on the metric itself: with 54 postings in the corpus, Recall@50 is nearly saturated by construction, so 0.993 is close to a participation award. On this corpus NDCG@10 and P@10 are the metrics that discriminate; Recall@50 becomes meaningful when the corpus is large enough that K is a real cut.
+
 Known limits: 30 queries judged by one person with no agreement check (the blueprint's kappa step is not done), and the judgments are tied to job ids from a corpus snapshot rather than a frozen fixture, so re-ingesting invalidates them. A frozen snapshot corpus, intervals, and a double-annotated subset are M9's work.
 
 ## The agent
