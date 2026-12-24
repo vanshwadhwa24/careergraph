@@ -1,0 +1,24 @@
+# Render blueprint: one web service and one managed Postgres with pgvector.
+# The Dockerfile already runs migrations on start, so a release is a deploy.
+services:
+  - type: web
+    name: careergraph
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: careergraph-db
+          property: connectionString
+      - key: TOKEN_SECRET
+        generateValue: true
+      - key: EMBEDDING_PROVIDER
+        value: hash
+      - key: LLM_PROVIDER
+        value: stub
+
+databases:
+  - name: careergraph-db
+    plan: free
+    postgresMajorVersion: "16"
