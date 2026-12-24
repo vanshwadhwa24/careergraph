@@ -139,23 +139,23 @@ The case the guard is built for is a source that genuinely drops half its catalo
 
 ```
 config            Recall@50   NDCG@10    P@10     MRR
-keyword               0.640     0.725   0.180   0.900
-vector                0.980     0.646   0.200   0.905
-hybrid_rrf            0.980     0.739   0.220   0.900
-hybrid_ranked         0.980     0.739   0.220   0.900
-keyword/vector top-20 overlap: 0.1875
+keyword               0.672     0.846   0.143   0.967
+vector                0.993     0.675   0.180   0.752
+hybrid_rrf            0.993     0.878   0.193   0.967
+hybrid_ranked         0.993     0.878   0.193   0.967
+keyword/vector top-20 overlap: 0.1467
 ```
 
-This is a **10-query pilot**, judged by hand from titles only against the 54 live postings after dedupe, and it is reported as a pilot rather than a result. What it already says:
+30 queries, judged by hand from titles against the 54 live postings after dedupe, candidate limit 50. What it says:
 
-- The two arms disagree enough to be worth fusing: their top-20 lists overlap by 0.19. The blueprint's test for RRF being decoration fails here, so fusing earns its place.
-- Fusing helps ordering (NDCG@10 0.739 against 0.725 keyword and 0.646 vector) and costs nothing in recall.
-- Keyword recall is the weak arm at 0.640, which is what a two-term query against a 54-posting corpus does; it is also the reason the fused config inherits vector's 0.980 rather than beating it.
-- `hybrid_ranked` is identical to `hybrid_rrf` because the harness runs with no signed-in profile, so the scorer has nothing to personalise on. That is a limitation of this run, not a result about the scorer.
+- The two arms disagree enough to be worth fusing: their top-20 lists overlap by 0.15. The blueprint's test for RRF being decoration fails here, so fusing earns its place.
+- Fusion is the best ordering: NDCG@10 0.878 against 0.846 for keyword and 0.675 for vector.
+- Vector search has the best recall (0.993 against 0.672) and the worst ordering (MRR 0.752 against 0.967). It finds almost everything and puts the right posting lower. That is the case for fusing rather than replacing one arm with the other, in one line.
+- `hybrid_ranked` is identical to `hybrid_rrf` because the harness runs with no signed-in profile, so the explainable scorer has nothing to personalise on. That is a limitation of this run, not a result about the scorer, and it is the first thing to fix when there is a profile to score against.
 
-Metrics are unit-tested against hand-computed examples (`tests/test_eval.py`), and the loader reads one JSON object per line so a judged set is a file a reviewer can read and edit. `python -m scripts.eval --template queries.txt` writes a blank judging sheet from the live corpus.
+Metrics are unit-tested against hand-computed examples (`tests/test_eval.py`), the loader reads one JSON object per line so a judged set is a file a reviewer can read and edit, and `python -m scripts.eval --template queries.txt` writes a blank judging sheet from the live corpus.
 
-Known limits: 10 queries is not 30, the judgments are by one person with no agreement check, and they are tied to job ids from a corpus snapshot rather than a frozen fixture, so re-ingesting invalidates them. A frozen snapshot corpus and a 30-query set with a double-annotated subset are M9's work.
+Known limits: 30 queries judged by one person with no agreement check (the blueprint's kappa step is not done), and the judgments are tied to job ids from a corpus snapshot rather than a frozen fixture, so re-ingesting invalidates them. A frozen snapshot corpus, intervals, and a double-annotated subset are M9's work.
 
 ## The agent
 
