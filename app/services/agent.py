@@ -22,6 +22,7 @@ from .guardrails import ground_reply, user_asked_to_write
 from .llm import LLM, ToolCall, get_llm
 from .memory import LearnedPreference, PreferenceStore, extract_preferences, render_preferences
 from .ranking import ScoredJob
+from .summary import maybe_summarise
 from .retrieval import SearchFilters
 from .search import get_or_create_profile, search_jobs
 
@@ -155,11 +156,17 @@ class JobAgent:
         self._matches: dict[uuid.UUID, ScoredJob] = {}
         # Set per turn: a posting cannot change the shortlist on the user's behalf.
         self.write_allowed = False
+        self.conversation_summary = ""
 
     # --- prompt ----------------------------------------------------------
     def _system_prompt(self) -> str:
         profile = get_or_create_profile(self.session, self.user)
         preferences = self.preferences.list(self.user)
+        summary_block = (
+            f"Earlier in this conversation:\n{self.conversation_summary}\n\n"
+            if self.conversation_summary
+            else ""
+        )
         return (
             f"{SYSTEM_PROMPT}\n\n"
             f"Candidate profile:\n"
@@ -169,6 +176,7 @@ class JobAgent:
             f"- locations: {', '.join(profile.locations or []) or 'not set'}\n"
             f"- seniority: {profile.seniority or 'not set'}\n"
             f"- salary floor: {profile.min_salary or 'not set'}\n\n"
+            f"{summary_block}"
             f"Stored preferences:\n{render_preferences(preferences)}"
         )
 
@@ -267,6 +275,7 @@ class JobAgent:
     # --- loop ------------------------------------------------------------
     def run(self, conversation: Conversation, message: str) -> AgentResult:
         self.write_allowed = user_asked_to_write(message)
+        self.conversation_summary = conversation.summary or ""
         user_message = Message(conversation_id=conversation.id, role="user", content=message)
         self.session.add(user_message)
         self.session.flush()
@@ -330,7 +339,9 @@ class JobAgent:
 
         for learned in extract_preferences(self.extractor, message):
             learned.message_id = user_message.id
-            self.preferences.upsert(self.user, learned)
+            self.preferences.upsert(self.user, learned, evidence_at=user_message.created_at)
+
+        maybe_summarise(self.session, conversation, self.extractor)
         self.session.flush()
 
         return AgentResult(

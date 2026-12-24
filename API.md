@@ -337,6 +337,19 @@ curl -s -X GET "localhost:8000/memory" \
   -H "authorization: Bearer $TOKEN"
 ```
 
+## GET /memory/history
+
+Memory History
+
+Parameters:
+
+- `authorization` (header, optional)
+
+```bash
+curl -s -X GET "localhost:8000/memory/history" \
+  -H "authorization: Bearer $TOKEN"
+```
+
 ## DELETE /memory/{preference_id}
 
 Delete Memory

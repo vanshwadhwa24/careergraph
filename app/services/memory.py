@@ -14,7 +14,9 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..models import Preference, PreferenceTombstone, User
+from datetime import datetime, timezone
+
+from ..models import Preference, PreferenceHistory, PreferenceTombstone, User
 from .llm import LLM
 
 PREFERENCE_SCHEMA: dict[str, Any] = {
@@ -70,14 +72,26 @@ class PreferenceStore:
     def __init__(self, session: Session):
         self.session = session
 
-    def tombstoned(self, user: User, kind: str, key: str) -> bool:
-        return self.session.scalar(
-            select(PreferenceTombstone.id).where(
+    def tombstoned(self, user: User, kind: str, key: str, evidence_at: datetime | None = None) -> bool:
+        """Was this fact deleted at or after the evidence we are looking at?
+
+        The cutoff is the deletion time: evidence older than the deletion cannot
+        recreate the fact, and a genuinely new statement can, so deleting
+        something does not lock the user out of changing their mind later.
+        """
+        tombstones = self.session.scalars(
+            select(PreferenceTombstone.deleted_at).where(
                 PreferenceTombstone.user_id == user.id,
                 PreferenceTombstone.kind == kind,
                 PreferenceTombstone.key == key,
             )
-        ) is not None
+        ).all()
+        if not tombstones:
+            return False
+        if evidence_at is None:
+            # No timestamp to compare, so treat any deletion as covering it.
+            return True
+        return any(deleted_at is None or deleted_at >= evidence_at for deleted_at in tombstones)
 
     def delete(self, user: User, preference: Preference) -> None:
         """Forget a fact, and remember that it was forgotten."""
@@ -85,12 +99,14 @@ class PreferenceStore:
         self.session.delete(preference)
         self.session.flush()
 
-    def upsert(self, user: User, preference: LearnedPreference) -> Preference | None:
+    def upsert(
+        self, user: User, preference: LearnedPreference, *, evidence_at: datetime | None = None
+    ) -> Preference | None:
         if not (preference.quote or "").strip():
             # No quote, no memory: an unquoted fact cannot be told apart from
             # something the model made up.
             return None
-        if self.tombstoned(user, preference.kind, preference.key):
+        if self.tombstoned(user, preference.kind, preference.key, evidence_at):
             return None
         row = self.session.scalar(
             select(Preference).where(
@@ -112,6 +128,20 @@ class PreferenceStore:
             )
             self.session.add(row)
         else:
+            if row.value != preference.value:
+                # Keep the version being replaced, so the history is visible
+                # rather than overwritten.
+                self.session.add(
+                    PreferenceHistory(
+                        user_id=user.id,
+                        kind=row.kind,
+                        key=row.key,
+                        value=row.value,
+                        confidence=row.confidence,
+                        quote=row.quote,
+                        superseded_at=datetime.now(timezone.utc),
+                    )
+                )
             row.value = preference.value
             row.confidence = preference.confidence
             row.quote = preference.quote
@@ -123,6 +153,15 @@ class PreferenceStore:
         return list(
             self.session.scalars(
                 select(Preference).where(Preference.user_id == user.id).order_by(Preference.kind, Preference.key)
+            )
+        )
+
+    def history(self, user: User) -> list[PreferenceHistory]:
+        return list(
+            self.session.scalars(
+                select(PreferenceHistory)
+                .where(PreferenceHistory.user_id == user.id)
+                .order_by(PreferenceHistory.superseded_at.desc())
             )
         )
 

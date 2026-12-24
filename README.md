@@ -182,7 +182,13 @@ P@10 is 0.14 to 0.19 because a query here has a mean of 2.27 judged-relevant pos
 
 Preferences the agent learns are rows, not chat history, so they survive the conversation and can be shown to the user. Every row carries the sentence it came from: extraction uses a JSON schema that **requires a quote**, and a preference that arrives without one is dropped rather than stored, because an unquoted fact cannot be told apart from something the model made up.
 
-`GET /memory` lists what the system thinks it knows, with the quote, the message id and whether the user confirmed it. `DELETE /memory/{id}` removes the fact and leaves a tombstone keyed on `(user, kind, key)`, so saying the same thing next week does not quietly recreate what the user deleted. A test asserts exactly that: delete a salary floor, state it again, and nothing comes back.
+`GET /memory` lists what the system thinks it knows, with the quote, the message id and whether the user confirmed it.
+
+A fact that is superseded is not overwritten. When a later statement changes the value, the version it replaced moves into `preference_history` with the sentence that produced it and the time it was replaced, and `GET /memory/history` returns that list. The current answer and the trail that led to it are both readable, so a change of mind is visible rather than looking like the system always thought the new thing.
+
+`DELETE /memory/{id}` removes the fact and leaves a tombstone keyed on `(user, kind, key)`. The tombstone carries an evidence cutoff rather than a permanent ban: evidence from before the deletion cannot recreate the fact, and a genuinely new statement can. That is the difference between respecting a deletion and locking someone out of changing their mind later. Two tests pin both halves down: restating a deleted salary floor using the message that was deleted recreates nothing, and restating it with newer evidence does.
+
+A long conversation is carried by a bounded summary rather than by its transcript. Every six user turns the conversation is re-summarised into at most four sentences, stored on the conversation, and that paragraph goes into the system prompt in place of the full history. The summary prompt is told not to invent anything, and the model writing it is the same one answering, so a summary is only as good as the model that made it: a summary is a compression of what was said, not a second source of truth.
 
 ## Guardrails on the agent
 
@@ -193,6 +199,8 @@ A posting is text written by a stranger, and the agent that reads it can also ch
 - **An answer that echoes the system prompt is replaced**, so a model talked into reciting its instructions cannot hand them over.
 
 Posting text also reaches the model under a field named `untrusted_posting_text` rather than `description`, so the label is visible in the transcript. `tests/test_injection.py` writes the attacks where they would really arrive — a description, a company name, a tool result — and asserts on behaviour: what got written, what the user was shown, what the trace recorded.
+
+Read that result for what it is. Every guardrail above is proven against a scripted model, not a hosted one: the suite substitutes a model that does obey the injection, so the attack is deterministic and the loop is what gets tested. That is a real result about the loop and it is smaller than it sounds, because a hosted model can fail in ways the script never tries. What is not covered: multi-turn persuasion, an attack that arrives through the profile rather than a posting, and any hosted model at all.
 
 ## The agent
 
@@ -217,7 +225,8 @@ Preference extraction is a separate structured-output call with a JSON schema, a
 | POST | `/conversations`, `/conversations/{id}/messages` | start a chat, send a message |
 | GET | `/memory` | the facts the agent learned, each with the sentence it came from |
 | POST | `/memory/{id}/confirm` | mark a learned fact as confirmed rather than merely inferred |
-| DELETE | `/memory/{id}` | forget a fact, and refuse to relearn it |
+| GET | `/memory/history` | the versions a learned fact replaced, with the sentence that replaced each |
+| DELETE | `/memory/{id}` | forget a fact, and ignore evidence from before the deletion |
 | GET | `/conversations/{id}` | transcript with tool calls |
 | POST | `/admin/ingest` | run ingestion, `full` to allow lifecycle transitions (needs `X-Admin-Token`) |
 | POST | `/admin/dedupe` | candidate duplicate pairs, merging only when `dry_run` is false |

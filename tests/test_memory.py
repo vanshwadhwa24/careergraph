@@ -51,7 +51,8 @@ def test_memory_endpoints_list_confirm_and_delete(client, auth_headers, session,
     assert session.query(PreferenceTombstone).count() == 1
 
 
-def test_a_deleted_fact_is_not_recreated_by_saying_it_again(session, user):
+def test_a_deleted_fact_is_not_recreated_by_the_evidence_that_was_deleted(session, user):
+    """The deletion is an evidence cutoff: what was said before it stays deleted."""
     store = PreferenceStore(session)
     row = store.upsert(
         user,
@@ -61,14 +62,73 @@ def test_a_deleted_fact_is_not_recreated_by_saying_it_again(session, user):
     store.delete(user, row)
     session.commit()
 
+    before_deletion = row.created_at
     again = store.upsert(
         user,
         LearnedPreference(kind="salary", key="floor", value={"min": 50000}, confidence=0.9, quote="nothing under 50k"),
+        evidence_at=before_deletion,
     )
     session.commit()
 
     assert again is None
     assert session.query(Preference).count() == 0
+
+
+def test_a_deleted_fact_can_come_back_from_new_evidence(session, user):
+    """Deleting a fact must not lock the user out of changing their mind later."""
+    from datetime import timedelta
+
+    store = PreferenceStore(session)
+    row = store.upsert(
+        user,
+        LearnedPreference(kind="salary", key="floor", value={"min": 40000}, confidence=0.9, quote="nothing under 40k"),
+    )
+    session.commit()
+    deleted_at = row.created_at
+    store.delete(user, row)
+    session.commit()
+
+    later = store.upsert(
+        user,
+        LearnedPreference(kind="salary", key="floor", value={"min": 50000}, confidence=0.9, quote="nothing under 50k"),
+        evidence_at=deleted_at + timedelta(seconds=1),
+    )
+    session.commit()
+
+    assert later is not None
+    assert later.value == {"min": 50000}
+
+
+def test_a_superseded_fact_keeps_the_version_it_replaced(session, user):
+    store = PreferenceStore(session)
+    store.upsert(
+        user,
+        LearnedPreference(kind="role", key="focus", value={"text": "backend"}, confidence=0.8, quote="backend roles"),
+    )
+    session.commit()
+    store.upsert(
+        user,
+        LearnedPreference(kind="role", key="focus", value={"text": "platform"}, confidence=0.8, quote="actually platform work"),
+    )
+    session.commit()
+
+    assert session.query(Preference).count() == 1
+    history = store.history(user)
+    assert [entry.value for entry in history] == [{"text": "backend"}]
+    assert history[0].quote == "backend roles"
+
+
+def test_history_is_visible_over_the_api(client, auth_headers, session, user):
+    store = PreferenceStore(session)
+    store.upsert(user, LearnedPreference(kind="role", key="focus", value={"text": "backend"}, confidence=0.8, quote="backend"))
+    session.commit()
+    store.upsert(user, LearnedPreference(kind="role", key="focus", value={"text": "platform"}, confidence=0.8, quote="platform"))
+    session.commit()
+
+    body = client.get("/memory/history", headers=auth_headers).json()
+    assert len(body) == 1
+    assert body[0]["value"] == {"text": "backend"}
+    assert body[0]["superseded_at"]
 
 
 def test_one_users_memory_is_not_another_users(client, auth_headers, session, user):

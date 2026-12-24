@@ -249,3 +249,15 @@ class MemoryOut(BaseModel):
     message_id: uuid.UUID | None = None
     created_at: datetime | None = None
     updated_at: datetime | None = None
+
+
+class HistoryOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    kind: str
+    key: str
+    value: dict
+    confidence: float
+    quote: str = ""
+    superseded_at: datetime | None = None

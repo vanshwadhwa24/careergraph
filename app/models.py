@@ -179,6 +179,8 @@ class Conversation(Base):
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
     title: Mapped[str] = mapped_column(String(200), default="")
+    # A long conversation is carried by this paragraph, not by its transcript.
+    summary: Mapped[str] = mapped_column(Text, default="", server_default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     messages: Mapped[list["Message"]] = relationship(
@@ -381,3 +383,22 @@ class PreferenceTombstone(Base):
     __table_args__ = (
         UniqueConstraint("user_id", "kind", "key", name="uq_preference_tombstones_user_kind_key"),
     )
+
+
+class PreferenceHistory(Base):
+    """The version of a preference that a later statement replaced."""
+
+    __tablename__ = "preference_history"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    key: Mapped[str] = mapped_column(String(120), nullable=False)
+    value: Mapped[dict] = mapped_column(JSONB, default=dict)
+    confidence: Mapped[float] = mapped_column(Float, default=0.5)
+    quote: Mapped[str] = mapped_column(Text, default="", server_default="")
+    superseded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (Index("ix_preference_history_user_key", "user_id", "kind", "key"),)

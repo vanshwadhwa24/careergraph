@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from ..db import get_session
 from ..models import Preference, User
-from ..schemas import MemoryOut
+from ..schemas import HistoryOut, MemoryOut
 from ..security import current_user
 from ..services.memory import PreferenceStore
 
@@ -30,6 +30,14 @@ def list_memory(user: User = Depends(current_user), session: Session = Depends(g
             .order_by(Preference.kind, Preference.key)
         )
     )
+
+
+@router.get("/history", response_model=list[HistoryOut])
+def memory_history(
+    user: User = Depends(current_user), session: Session = Depends(get_session)
+) -> list:
+    """The versions a fact replaced, so a change of mind is visible."""
+    return PreferenceStore(session).history(user)
 
 
 @router.post("/{preference_id}/confirm", response_model=MemoryOut)
