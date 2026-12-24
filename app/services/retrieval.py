@@ -111,6 +111,14 @@ class HybridRetriever:
         rows = self.session.execute(stmt.limit(self.candidates)).all()
         return [(job, float(dist)) for job, dist in rows]
 
+    # Public names for the two arms: the evaluation harness compares them
+    # against the fused ranking, so they cannot be private.
+    def keyword_candidates(self, query: str, filters: SearchFilters | None = None):
+        return self._keyword_candidates(query, filters or SearchFilters())
+
+    def vector_candidates(self, query: str, filters: SearchFilters | None = None):
+        return self._vector_candidates(query, filters or SearchFilters())
+
     # --- fusion ----------------------------------------------------------
     def search(self, query: str, filters: SearchFilters | None = None, limit: int = 20) -> list[RetrievedJob]:
         query = (query or "").strip()
