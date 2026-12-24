@@ -26,6 +26,53 @@ from .lifecycle import LifecycleOutcome, apply_lifecycle
 
 JOBICY_BASE_URL = "https://jobicy.com/api/v2/remote-jobs"
 
+# Where an employer will hire is often only in the title: one requisition
+# posted once per US state, "| Wyoming" and "| Guam" on the end, while the
+# feed's own geo field says "USA" for all of them. The territories are parsed
+# out of the title into locations, because a merge that keeps one state and
+# drops eight is data loss wearing the costume of a dedupe win.
+US_STATES = {
+    "alabama", "alaska", "arizona", "arkansas", "california", "colorado", "connecticut", "delaware",
+    "florida", "georgia", "hawaii", "idaho", "illinois", "indiana", "iowa", "kansas", "kentucky",
+    "louisiana", "maine", "maryland", "massachusetts", "michigan", "minnesota", "mississippi",
+    "missouri", "montana", "nebraska", "nevada", "new hampshire", "new jersey", "new mexico",
+    "new york", "north carolina", "north dakota", "ohio", "oklahoma", "oregon", "pennsylvania",
+    "rhode island", "south carolina", "south dakota", "tennessee", "texas", "utah", "vermont",
+    "virginia", "washington", "west virginia", "wisconsin", "wyoming", "district of columbia",
+    "puerto rico", "guam", "american samoa", "u.s. virgin islands", "us virgin islands",
+    "virgin islands", "northern mariana islands", "commonwealth of the northern mariana islands",
+}
+
+_TAIL_RE = re.compile(
+    r"^(?P<head>.*?)\s*(?P<sep>[|\u2013\u2014]|\s-\s|,)\s*(?P<tail>[^|\u2013\u2014,]+?)\s*$"
+)
+
+
+def parse_locations(title: str, fallback: str = "") -> tuple[str, list[str]]:
+    """Pull trailing place segments out of a title, keeping the rest verbatim.
+
+    Only whole trailing segments that name a US state or territory are taken,
+    so a role that mentions a place mid-title is left alone and an unrecognised
+    tail ("- AU") stays in the title: guessing a place is worse than leaving it.
+    """
+    places: list[str] = []
+    working = (title or "").strip()
+    while True:
+        match = _TAIL_RE.match(working)
+        if not match:
+            break
+        tail = match.group("tail").strip()
+        if tail.lower() not in US_STATES:
+            break
+        places.insert(0, tail)
+        working = match.group("head").strip()
+
+    if not places and fallback:
+        places = [fallback]
+    return working or title, list(dict.fromkeys(places))
+
+
+
 CURRENCY_SYMBOLS = {"$": "USD", "₹": "INR", "€": "EUR", "£": "GBP", "¥": "JPY"}
 CURRENCY_CODES = ("USD", "INR", "EUR", "GBP", "CAD", "AUD", "SGD", "JPY")
 
@@ -168,13 +215,29 @@ def normalize_remotive(raw: dict) -> NormalizedJob:
         ).encode()
     ).hexdigest()
 
+    title, places = parse_locations((raw.get("title") or "").strip(), location)
+    # The hash covers what we store, so a title cleaned of its state suffix is
+    # a change the next run notices.
+    content_hash = hashlib.sha256(
+        "|".join(
+            [
+                title,
+                str(raw.get("company_name") or ""),
+                description,
+                ",".join(tags),
+                str(raw.get("salary") or ""),
+                ",".join(places),
+            ]
+        ).encode()
+    ).hexdigest()
+
     return NormalizedJob(
         source="remotive",
         external_id=str(raw.get("id")),
-        title=(raw.get("title") or "").strip()[:300],
+        title=title[:300],
         company=(raw.get("company_name") or "").strip()[:200],
         location=location[:200],
-        locations=[location[:200]] if location else [],
+        locations=[place[:200] for place in places],
         remote=remote,
         employment_type=job_type[:64],
         category=(raw.get("category") or "").strip()[:120],
@@ -239,13 +302,29 @@ def normalize_jobicy(raw: dict) -> NormalizedJob:
         ).encode()
     ).hexdigest()
 
+    title, places = parse_locations(
+        (raw.get("jobTitle") or "").strip(), (raw.get("jobGeo") or "").strip()
+    )
+    content_hash = hashlib.sha256(
+        "|".join(
+            [
+                title,
+                str(raw.get("companyName") or ""),
+                description,
+                str(raw.get("salaryMin") or ""),
+                str(raw.get("salaryMax") or ""),
+                ",".join(places),
+            ]
+        ).encode()
+    ).hexdigest()
+
     return NormalizedJob(
         source="jobicy",
         external_id=str(raw.get("id")),
-        title=(raw.get("jobTitle") or "").strip()[:300],
+        title=title[:300],
         company=(raw.get("companyName") or "").strip()[:200],
         location=(raw.get("jobGeo") or "").strip()[:200],
-        locations=[(raw.get("jobGeo") or "").strip()[:200]] if (raw.get("jobGeo") or "").strip() else [],
+        locations=[place[:200] for place in places],
         remote=True,
         employment_type=(", ".join(_list_value(raw.get("jobType"))) or "").lower()[:64],
         category=(", ".join(_list_value(raw.get("jobIndustry"))))[:120],
